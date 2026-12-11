@@ -1,0 +1,15 @@
+{
+  "flutter": {
+    "version": "3.35.7",
+    "repository": "https://gitcode.com/openharmony-sig/flutter_flutter.git",
+    "revision": "eb3be16003d73e42d2e45657278473c00fb91355"
+  },
+  "dart": {
+    "version": "3.9.2"
+  },
+  "ohos": {
+    "compatibleSdkVersion": "5.0.5(17)",
+    "targetSdkVersion": "26.0.0",
+    "runtimeOS": "HarmonyOS"
+  }
+}

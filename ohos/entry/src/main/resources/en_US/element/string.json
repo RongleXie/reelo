@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Reelo short drama application"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Reelo"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Reelo"
+    }
+  ]
+}
