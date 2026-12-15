@@ -4,16 +4,24 @@ from base64 import b64decode
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 
 def restore_signing(payload, destination):
     config = json.loads(b64decode(payload, validate=True))
+    resources = config.pop('devEcoMaterial', {})
     profile, = config['signingConfigs']
     if profile['name'] != 'default' or profile['type'] != 'HarmonyOS':
         raise ValueError('Expected a default HarmonyOS signing profile')
     material = profile['material']
     destination.mkdir()
+    for relative, encoded in resources.items():
+        if not re.fullmatch(r'(ac|ce|fd/[012])/[a-zA-Z0-9_-]+', relative):
+            raise ValueError('Invalid DevEco material path')
+        path = destination / 'material' / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b64decode(encoded, validate=True))
     for field, filename in [('certpath', 'development.cer'), ('profile', 'development.p7b'),
                             ('storeFile', 'development.p12')]:
         binary = b64decode(material[field], validate=True)

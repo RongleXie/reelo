@@ -317,7 +317,12 @@ def run_assembly(wrapper, studio, host, env, signed, app_pack):
         output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
     if result.returncode:
         if signed and os.environ.get('GITHUB_ACTIONS') == 'true':
-            raise ValueError(f'{task} failed. Check the development profile and toolchain.')
+            codes = re.findall(r'(?i)error(?: code)?[: ]+(\d{5,10})\b', output)
+            categories = ('keystore', 'profile', 'certificate', 'decrypt', 'signing',
+                          'password', 'material', 'daemon', 'connection', 'timeout', 'java')
+            matches = [category for category in categories if category in output.lower()]
+            diagnostic = ', '.join(dict.fromkeys(codes + matches)) or 'unknown error'
+            raise ValueError(f'{task} failed. Check the development profile and toolchain. {diagnostic}')
         detail = output.strip()[-2400:]
         raise ValueError(f'{task} failed. Check the Flutter SDK, local dependencies and signing configuration. {detail}')
     if app_pack:

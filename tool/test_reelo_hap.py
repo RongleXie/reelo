@@ -20,14 +20,26 @@ class SigningConfigTests(unittest.TestCase):
         config = {'signingConfigs': [
             {'name': 'default', 'type': 'HarmonyOS', 'material': material}
         ]}
+        config['devEcoMaterial'] = {'fd/0/sample': b64encode(b'sample').decode()}
         with tempfile.TemporaryDirectory() as directory:
             signing = Path(directory) / '.sign'
             restore_signing(b64encode(json.dumps(config).encode()), signing)
             result = reelo_hap.read_json(signing / 'sign-config.json5')
+            self.assertNotIn('devEcoMaterial', result)
+            self.assertEqual((signing / 'material/fd/0/sample').read_bytes(), b'sample')
             for field, expected in files.items():
                 path = Path(result['signingConfigs'][0]['material'][field])
                 self.assertEqual(path.parent, signing.resolve())
                 self.assertEqual(path.read_bytes(), expected)
+
+    def test_rejects_material_path_outside_signing_directory(self):
+        config = {'devEcoMaterial': {'../../escape': 'YQ=='}, 'signingConfigs': [
+            {'name': 'default', 'type': 'HarmonyOS', 'material': {}}
+        ]}
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, 'Invalid DevEco material path'):
+                restore_signing(b64encode(json.dumps(config).encode()), Path(directory) / '.sign')
+            self.assertFalse((Path(directory) / 'escape').exists())
 
     def test_rejects_missing_signing_profile(self):
         with tempfile.TemporaryDirectory() as directory:
