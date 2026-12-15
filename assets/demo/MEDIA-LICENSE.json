@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "createdOn": "2026-12-12",
+  "createdBy": "Reelo project",
+  "rightsStatement": "The MP4 is generated in-house from FFmpeg's synthetic testsrc2 pattern. It contains no third-party footage, still images, music, voices, or other source media. Reelo may redistribute this generated test asset with the application.",
+  "assets": [
+    { "assetId": "summer-letter-01", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "summer-letter-02", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "summer-letter-03", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "rain-echo-01", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "rain-echo-02", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "rain-echo-03", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "city-blueprint-01", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "city-blueprint-02", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true },
+    { "assetId": "city-blueprint-03", "path": "assets/demo/reelo-synthetic.mp4", "sha256": "f84c6251a963627a1352738c7a4804eca914bbd20eef4b68b77df587701f7981", "redistributable": true }
+  ]
+}

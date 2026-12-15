@@ -1,0 +1,1502 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/app.dart';
+import 'package:reelo/core/cancellation_token.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/core/router.dart';
+import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/playback/player_backend.dart';
+
+class _PreparingCatalog extends DemoCatalogRepository
+    implements PreparableCatalog {
+  String? prepared;
+
+  @override
+  Future<void> prepareAsset(String assetId) async {
+    prepared = assetId;
+  }
+
+  @override
+  void cancelPreparation({String? keep}) {
+    if (keep != prepared) prepared = null;
+  }
+}
+
+class _PendingAssetCatalog extends _PreparingCatalog {
+  final lookup = Completer<MediaAsset?>();
+  CancellationToken? token;
+
+  @override
+  Future<MediaAsset?> findAsset(
+    String assetId, {
+    CancellationToken? cancellation,
+  }) {
+    token = cancellation;
+    return lookup.future;
+  }
+}
+
+class _LimitedCatalog extends DemoCatalogRepository {
+  @override
+  Future<Work?> findWork(String workId) async {
+    final work = await super.findWork(workId);
+    if (work == null) return null;
+    return Work(
+      id: work.id,
+      title: work.title,
+      tagline: work.tagline,
+      description: work.description,
+      genres: work.genres,
+      episodes: work.episodes,
+      posterColors: work.posterColors,
+      accentColor: work.accentColor,
+      badge: work.badge,
+      isRemote: true,
+      totalEpisodeCount: 88,
+    );
+  }
+}
+
+const _remoteWorkId = 'hg:7714345386122431512';
+const _remoteFirstEpisodeId = '$_remoteWorkId:v1_first';
+const _remoteSecondEpisodeId = '$_remoteWorkId:v1_second';
+
+class _MixedCatalog extends DemoCatalogRepository {
+  final remoteWork = Work(
+    id: _remoteWorkId,
+    title: '与君朝朝赴明月',
+    tagline: '古风爱情',
+    description: '一段旧演示记录与线上续播并存的测试作品。',
+    genres: const ['爱情'],
+    posterColors: const [0xff77402f, 0xff321e24],
+    accentColor: 0xffdb4269,
+    badge: '热播',
+    isRemote: true,
+    totalEpisodeCount: 79,
+    sourceName: '红果短剧',
+    episodes: const [
+      Episode(
+        id: _remoteFirstEpisodeId,
+        workId: _remoteWorkId,
+        number: 1,
+        title: '第 1 集',
+        duration: Duration.zero,
+        assetId: _remoteFirstEpisodeId,
+      ),
+      Episode(
+        id: _remoteSecondEpisodeId,
+        workId: _remoteWorkId,
+        number: 2,
+        title: '第 2 集',
+        duration: Duration.zero,
+        assetId: _remoteSecondEpisodeId,
+      ),
+    ],
+  );
+
+  @override
+  Future<List<Work>> featured() async => [
+    remoteWork,
+    ...(await super.featured()),
+  ];
+
+  @override
+  Future<Work?> findWork(String workId) => workId == _remoteWorkId
+      ? Future.value(remoteWork)
+      : super.findWork(workId);
+
+  @override
+  Future<MediaAsset?> findAsset(
+    String assetId, {
+    CancellationToken? cancellation,
+  }) async {
+    if (assetId == _remoteFirstEpisodeId || assetId == _remoteSecondEpisodeId) {
+      return MediaAsset(
+        id: assetId,
+        workId: _remoteWorkId,
+        episodeId: assetId,
+        displayName: '与君朝朝赴明月',
+        path: 'https://example.test/$assetId.mp4',
+        mimeType: 'video/mp4',
+        duration: Duration.zero,
+        redistributable: false,
+        isRemote: true,
+      );
+    }
+    return super.findAsset(assetId, cancellation: cancellation);
+  }
+}
+
+class _DelayedRestoreSession extends FakePlayerSession {
+  _DelayedRestoreSession({required super.duration, required super.label});
+
+  final restore = Completer<void>();
+  final speeds = <double>[];
+  int pauses = 0;
+
+  @override
+  @override
+  Future<void> pause() async {
+    pauses++;
+    await super.pause();
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    speeds.add(speed);
+    if (speed == 1) await restore.future;
+    await super.setSpeed(speed);
+  }
+}
+
+class _InterruptedSession extends FakePlayerSession {
+  _InterruptedSession({required super.duration, required super.label});
+
+  final resume = Completer<void>();
+  bool reportDuration = true;
+
+  @override
+  Future<void> play() {
+    if (currentEvent.status == PlayerStatus.ready) return super.play();
+    return resume.future;
+  }
+
+  @override
+  Stream<PlaybackEvent> get events => super.events.map((event) {
+    if (reportDuration) return event;
+    return PlaybackEvent(
+      status: event.status,
+      position: event.position,
+      duration: Duration.zero,
+    );
+  });
+}
+
+class _LifecycleSession extends FakePlayerSession {
+  _LifecycleSession()
+    : super(duration: const Duration(seconds: 45), label: 'test');
+
+  int pauses = 0;
+  bool ignorePause = false;
+  Completer<void>? pendingPause;
+  bool failCleanup = false;
+  Completer<void>? replaySeek;
+  Completer<void>? pendingPlay;
+
+  @override
+  Future<void> play() => pendingPlay?.future ?? super.play();
+
+  @override
+  Future<void> pause() {
+    pauses++;
+    if (ignorePause) return Future.value();
+    return pendingPause?.future ?? super.pause();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (position == Duration.zero) await replaySeek?.future;
+    await super.seek(position);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    if (failCleanup) throw PlatformException(code: 'release_failed');
+  }
+}
+
+class _Sessions implements PlayerBackend {
+  final opened = <FakePlayerSession>[];
+  FakePlayerSession? firstSession;
+  bool fail = false;
+  bool delayRestore = false;
+
+  @override
+  Future<PlayerSession> open(
+    MediaAsset asset, {
+    CancellationToken? cancellation,
+  }) async {
+    if (fail) throw TimeoutException('offline');
+    for (final previous in opened) {
+      expect(previous.currentEvent.status, PlayerStatus.disposed);
+    }
+    if (opened.isEmpty && firstSession != null) {
+      opened.add(firstSession!);
+      return firstSession!;
+    }
+    final session = delayRestore
+        ? _DelayedRestoreSession(
+            duration: asset.duration,
+            label: asset.displayName,
+          )
+        : FakePlayerSession(duration: asset.duration, label: asset.displayName);
+    opened.add(session);
+    return session;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late ProviderContainer container;
+  late _Sessions backend;
+
+  void setupPlayer({CatalogRepository? catalog, PlayerBackend? player}) {
+    const storage = MethodChannel('reelo.storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(storage, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+    backend = _Sessions();
+    container = ProviderContainer(
+      overrides: [
+        catalogRepositoryProvider.overrideWithValue(
+          catalog ?? DemoCatalogRepository(),
+        ),
+        playerBackendProvider.overrideWithValue(player ?? backend),
+      ],
+    );
+    addTearDown(container.dispose);
+  }
+
+  Future<void> openHome(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(WidgetTester tester, {String query = ''}) async {
+    await openHome(tester);
+    container
+        .read(routerProvider)
+        .go('/play/summer-letter/summer-letter-01$query');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('leaving while resolving an asset cancels the lookup', (
+    tester,
+  ) async {
+    final catalog = _PendingAssetCatalog();
+    setupPlayer(catalog: catalog);
+    await openHome(tester);
+    final router = container.read(routerProvider);
+    router.go('/play/summer-letter/summer-letter-01');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(catalog.token?.isCancelled, isFalse);
+    router.go('/');
+    await tester.pumpAndSettle();
+    expect(catalog.token?.isCancelled, isTrue);
+    catalog.lookup.completeError(TimeoutException('late failure'));
+    await tester.pump();
+    expect(backend.opened, isEmpty);
+    expect(find.text('重试'), findsNothing);
+  });
+
+  for (final stall in ['create', 'open']) {
+    testWidgets('abandoned native $stall releases only its own session', (
+      tester,
+    ) async {
+      const methods = MethodChannel('reelo.player');
+      const first = EventChannel('reelo.player/events/1');
+      const second = EventChannel('reelo.player/events/2');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final pending = Completer<void>();
+      final calls = <String>[];
+      var nextId = 0;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        final id = call.method == 'create'
+            ? ++nextId
+            : call.arguments['playerId'] as int;
+        calls.add('${call.method}:$id');
+        if (id == 1 && call.method == stall) await pending.future;
+        if (call.method == 'create') {
+          return {'playerId': id, 'textureId': id + 10};
+        }
+        return null;
+      });
+      for (final channel in [first, second]) {
+        messenger.setMockStreamHandler(
+          channel,
+          MockStreamHandler.inline(onListen: (_, __) {}),
+        );
+      }
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(methods, null);
+        messenger.setMockStreamHandler(first, null);
+        messenger.setMockStreamHandler(second, null);
+      });
+      setupPlayer(catalog: _MixedCatalog(), player: HybridPlayerBackend());
+      await openHome(tester);
+      container
+          .read(routerProvider)
+          .go('/play/$_remoteWorkId/$_remoteSecondEpisodeId');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(calls, contains('$stall:1'));
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('重试'), findsOneWidget);
+      if (stall == 'open') expect(calls, contains('dispose:1'));
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      await tester.pump();
+      expect(calls, contains('play:2'));
+      pending.complete();
+      await tester.pump();
+      await tester.pump();
+      expect(calls.where((call) => call == 'dispose:1'), hasLength(1));
+      if (stall == 'create') expect(calls, isNot(contains('open:1')));
+      expect(calls, isNot(contains('play:1')));
+      expect(calls, isNot(contains('dispose:2')));
+      expect(find.text('重试'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(calls.where((call) => call == 'dispose:2'), hasLength(1));
+    });
+  }
+
+  testWidgets('retry after pending storage restores the saved position once', (
+    tester,
+  ) async {
+    setupPlayer();
+    await openHome(tester);
+    final pending = Completer<void>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+          call,
+        ) async {
+          if (call.method == 'writeState') await pending.future;
+          return null;
+        });
+    final save = container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'summer-letter',
+          episodeId: 'summer-letter-01',
+          position: const Duration(seconds: 3),
+          duration: const Duration(seconds: 45),
+        );
+    container.read(routerProvider).go('/play/summer-letter/summer-letter-01');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    final shown = find.text('片库仍在保存，请稍后重试').evaluate().isNotEmpty;
+    pending.complete();
+    await tester.pumpAndSettle();
+    await save;
+    expect(shown, isTrue);
+    expect(backend.opened, isEmpty);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(backend.opened.single.position.inSeconds, 3);
+  });
+
+  testWidgets('late hydration cannot replace a successful shared retry', (
+    tester,
+  ) async {
+    setupPlayer();
+    final stale = Completer<String>();
+    var reads = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+          call,
+        ) async {
+          if (call.method != 'readState') return null;
+          if (++reads == 1) return stale.future;
+          return jsonEncode({
+            'schemaVersion': 1,
+            'favoriteWorkIds': ['summer-letter'],
+          });
+        });
+    final library = container.read(libraryProvider.notifier);
+    final timeout = expectLater(
+      library.ensureReady(),
+      throwsA(isA<TimeoutException>()),
+    );
+    await tester.pump(const Duration(seconds: 6));
+    await timeout;
+    await Future.wait([library.retryHydration(), library.retryHydration()]);
+    await library.toggleFavorite('rain-echo');
+    stale.complete(
+      jsonEncode({
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['city-blueprint'],
+      }),
+    );
+    await tester.pump();
+    expect(reads, 2);
+    expect((await library.savedSnapshot()).favoriteWorkIds, {
+      'summer-letter',
+      'rain-echo',
+    });
+  });
+
+  testWidgets('mixed records survive restart and resume from home', (
+    tester,
+  ) async {
+    setupPlayer(catalog: _MixedCatalog());
+    const storage = MethodChannel('reelo.storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var persisted = jsonEncode({
+      'schemaVersion': 1,
+      'favoriteWorkIds': ['summer-letter'],
+      'progress': [
+        {
+          'workId': 'summer-letter',
+          'episodeId': 'summer-letter-02',
+          'positionMs': 17000,
+          'durationMs': 45000,
+          'updatedAt': '2026-12-13T11:00:00.000',
+        },
+      ],
+    });
+    messenger.setMockMethodCallHandler(storage, (call) async {
+      if (call.method == 'readState') return persisted;
+      if (call.method == 'writeState') persisted = call.arguments as String;
+      return null;
+    });
+    final original = ProviderContainer();
+    final library = original.read(libraryProvider.notifier);
+    await library.toggleFavorite(_remoteWorkId);
+    await library.saveProgress(
+      workId: _remoteWorkId,
+      episodeId: _remoteSecondEpisodeId,
+      position: const Duration(seconds: 61),
+      duration: const Duration(seconds: 127),
+    );
+    original.dispose();
+
+    backend.firstSession = FakePlayerSession(
+      duration: const Duration(seconds: 127),
+      label: 'remote episode',
+    );
+    await openHome(tester);
+    final snapshot = container.read(libraryProvider);
+    expect(snapshot.favoriteWorkIds, {'summer-letter', _remoteWorkId});
+    expect(snapshot.progressByWorkId, hasLength(2));
+    expect(snapshot.progressByWorkId['summer-letter']!.position.inSeconds, 17);
+    expect(
+      snapshot.progressByWorkId[_remoteWorkId]!.episodeId,
+      _remoteSecondEpisodeId,
+    );
+    await tester.tap(find.text('续看第 2 集'));
+    await tester.pumpAndSettle();
+    expect(backend.opened.single.position.inSeconds, 61);
+    expect(find.text('第 2 集'), findsOneWidget);
+    expect(find.byTooltip('取消收藏'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 61000);
+    expect(persisted, isNot(contains('https://')));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('narrow preview shows the first row and a single play state', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    tester.view.physicalSize = const Size(320, 700);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('暂停'), findsOneWidget);
+    expect(find.byIcon(Icons.play_circle_fill_rounded), findsNothing);
+    final episode = find.ancestor(
+      of: find.text('3'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getBottomLeft(episode).dy, lessThanOrEqualTo(700));
+    await tester.tap(find.text('倒序'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('3')).dx,
+      lessThan(tester.getCenter(find.text('1')).dx),
+    );
+  });
+
+  testWidgets('playback prepares only the next episode and cancels on exit', (
+    tester,
+  ) async {
+    final catalog = _PreparingCatalog();
+    setupPlayer(catalog: catalog);
+    await open(tester);
+    expect(catalog.prepared, 'summer-letter-02');
+    expect(backend.opened, hasLength(1));
+    await backend.opened.single.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(catalog.prepared, 'summer-letter-03');
+    expect(backend.opened, hasLength(2));
+    container.read(routerProvider).go('/');
+    await tester.pumpAndSettle();
+    expect(catalog.prepared, isNull);
+    expect(backend.opened.last.currentEvent.status, PlayerStatus.disposed);
+  });
+
+  testWidgets('autoplay carries the fullscreen lock to the next episode', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    await tester.tap(find.byTooltip('锁定屏幕'));
+    await tester.pumpAndSettle();
+    await backend.opened.single.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(2));
+    expect(find.byTooltip('解除锁定'), findsOneWidget);
+    expect(find.byTooltip('暂停'), findsNothing);
+  });
+
+  testWidgets('closing settings resolves deferred autoplay exactly once', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pumpAndSettle();
+    await backend.opened.single.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(1));
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(2));
+    expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
+  });
+
+  testWidgets('manual episode choice wins over a deferred autoplay', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    await tester.tap(find.byTooltip('选集'));
+    await tester.pumpAndSettle();
+    await backend.opened.single.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3'));
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(2));
+    expect(backend.opened.last.label, contains('夏风有信'));
+    await tester.tap(find.byTooltip('退出全屏'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('第 3 集 ·'), findsOneWidget);
+  });
+
+  testWidgets('short landscape side panel scrolls to the last public episode', (
+    tester,
+  ) async {
+    setupPlayer(catalog: _LimitedCatalog());
+    await open(tester, query: '?fullscreen=1');
+    tester.view.physicalSize = const Size(740, 220);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('选集'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('选集')).dx, greaterThan(370));
+    expect(find.text('公开 3 集'), findsOneWidget);
+    await tester.ensureVisible(find.text('3'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3'));
+    await tester.pumpAndSettle();
+    expect(find.text('夏风有信 · 第 3 集'), findsOneWidget);
+    expect(find.byTooltip('退出全屏'), findsOneWidget);
+    await backend.opened.last.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('已看完当前公开剧集'), findsOneWidget);
+    expect(find.text('全剧已看完'), findsNothing);
+    expect(backend.opened, hasLength(2));
+  });
+
+  testWidgets(
+    'disabling autoplay while the episode ends cancels pending next',
+    (tester) async {
+      setupPlayer();
+      await open(tester, query: '?fullscreen=1');
+      await tester.tap(find.byTooltip('播放设置'));
+      await tester.pumpAndSettle();
+      final session = backend.opened.single;
+      await session.seek(const Duration(seconds: 44));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('自动连播'));
+      await tester.pumpAndSettle();
+      expect(container.read(libraryProvider).autoPlay, isFalse);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.text('本集已播完'), findsOneWidget);
+      expect(backend.opened.single.currentEvent.status, PlayerStatus.completed);
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pumpAndSettle();
+      expect(backend.opened.single.currentEvent.status, PlayerStatus.playing);
+      expect(session.position, lessThan(const Duration(seconds: 2)));
+    },
+  );
+
+  testWidgets(
+    'consecutive swipes stop at either boundary and release on exit',
+    (tester) async {
+      setupPlayer();
+      await open(tester, query: '?fullscreen=1');
+      Future<void> swipe(double dy, int episode, int sessions) async {
+        await tester.fling(
+          find.byKey(const ValueKey('player-video')),
+          Offset(0, dy),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('夏风有信 · 第 $episode 集'), findsOneWidget);
+        expect(backend.opened, hasLength(sessions));
+        expect(backend.opened.last.currentEvent.status, PlayerStatus.playing);
+      }
+
+      await swipe(250, 1, 1);
+      await swipe(-250, 2, 2);
+      await swipe(-250, 3, 3);
+      await swipe(-250, 3, 3);
+      await swipe(250, 2, 4);
+      await swipe(250, 1, 5);
+      await tester.tap(find.byTooltip('退出全屏'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('返回详情'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('player-video')), findsNothing);
+      expect(
+        backend.opened.map((session) => session.currentEvent.status),
+        everyElement(PlayerStatus.disposed),
+      );
+    },
+  );
+
+  testWidgets(
+    'double taps seek on the sides and pause or resume in the middle',
+    (tester) async {
+      setupPlayer();
+      await open(tester, query: '?fullscreen=1');
+      final session = backend.opened.single;
+      final video = tester.getRect(find.byKey(const ValueKey('player-video')));
+      Future<void> doubleTap(double fraction) async {
+        final point = Offset(
+          video.left + video.width * fraction,
+          video.center.dy,
+        );
+        await tester.tapAt(point);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+      }
+
+      await doubleTap(0.5);
+      expect(session.currentEvent.status, PlayerStatus.paused);
+      await session.seek(const Duration(seconds: 6));
+      await tester.pump();
+      await doubleTap(0.9);
+      expect(session.position, const Duration(seconds: 21));
+      await doubleTap(0.1);
+      expect(session.position, const Duration(seconds: 6));
+      await doubleTap(0.5);
+      expect(session.currentEvent.status, PlayerStatus.playing);
+      await tester.tap(find.byTooltip('锁定屏幕'));
+      await tester.pumpAndSettle();
+      await doubleTap(0.5);
+      await doubleTap(0.9);
+      expect(session.currentEvent.status, PlayerStatus.playing);
+      expect(session.position, lessThan(const Duration(seconds: 10)));
+    },
+  );
+
+  testWidgets('holding to boost blocks swipes and restores the saved speed', (
+    tester,
+  ) async {
+    setupPlayer();
+    await container
+        .read(libraryProvider.notifier)
+        .setPlaybackPreferences(playbackSpeed: 1.5);
+    await open(tester, query: '?fullscreen=1');
+    final video = find.byKey(const ValueKey('player-video'));
+    final session = backend.opened.single;
+    final press = await tester.startGesture(tester.getCenter(video));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('2× 加速中'), findsOneWidget);
+    final beforeBoost = session.position;
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.position - beforeBoost, const Duration(seconds: 2));
+    await press.moveBy(const Offset(0, -250));
+    await press.up();
+    await tester.pump();
+    expect(find.text('2× 加速中'), findsNothing);
+    expect(backend.opened, hasLength(1));
+    final afterBoost = session.position;
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.position - afterBoost, const Duration(milliseconds: 1500));
+    expect(container.read(libraryProvider).playbackSpeed, 1.5);
+  });
+
+  testWidgets('locking, opening settings or leaving fullscreen stops boost', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    final video = find.byKey(const ValueKey('player-video'));
+    final session = backend.opened.single;
+    Future<void> interruptBoost(String action) async {
+      final press = await tester.startGesture(tester.getCenter(video));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('2× 加速中'), findsOneWidget);
+      await tester.tap(find.byTooltip(action));
+      await tester.pumpAndSettle();
+      expect(find.text('2× 加速中'), findsNothing);
+      final start = session.position;
+      await tester.pump(const Duration(seconds: 1));
+      expect(session.position - start, const Duration(seconds: 1));
+      await press.up();
+      await tester.pump();
+    }
+
+    await interruptBoost('锁定屏幕');
+    expect(find.byTooltip('解除锁定'), findsOneWidget);
+    await tester.tap(find.byTooltip('解除锁定'));
+    await tester.pumpAndSettle();
+    await interruptBoost('播放设置');
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await interruptBoost('退出全屏');
+    expect(find.byTooltip('全屏播放'), findsOneWidget);
+  });
+
+  testWidgets(
+    'failed speed restore keeps the badge until teardown and allows retry',
+    (tester) async {
+      setupPlayer();
+      backend.delayRestore = true;
+      await open(tester, query: '?fullscreen=1');
+      final session = backend.opened.single as _DelayedRestoreSession;
+      await session.seek(const Duration(seconds: 12));
+      await tester.pump();
+      final video = find.byKey(const ValueKey('player-video'));
+      await tester.longPress(video);
+      await tester.pump();
+      expect(session.speeds, [2, 1]);
+      expect(find.text('2× 加速中'), findsOneWidget);
+      await tester.longPress(video);
+      await tester.pump();
+      expect(session.speeds, [2, 1]);
+      final position = session.position;
+      session.restore.completeError(PlatformException(code: 'player_error'));
+      await tester.pumpAndSettle();
+      expect(find.text('倍速恢复失败，请重试'), findsOneWidget);
+      expect(session.currentEvent.status, PlayerStatus.disposed);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(2));
+      expect(backend.opened.last.currentEvent.status, PlayerStatus.playing);
+      expect(backend.opened.last.position, position);
+      expect(find.text('2× 加速中'), findsNothing);
+    },
+  );
+
+  testWidgets('a late speed restore failure leaves the next episode playing', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.delayRestore = true;
+    await open(tester, query: '?fullscreen=1');
+    final first = backend.opened.single as _DelayedRestoreSession;
+    await tester.longPress(find.byKey(const ValueKey('player-video')));
+    await tester.pump();
+    await tester.tap(find.byTooltip('下一集'));
+    await tester.pumpAndSettle();
+    first.restore.completeError(PlatformException(code: 'player_error'));
+    await tester.pumpAndSettle();
+    expect(first.currentEvent.status, PlayerStatus.disposed);
+    expect(backend.opened.last.currentEvent.status, PlayerStatus.playing);
+    expect(find.text('夏风有信 · 第 2 集'), findsOneWidget);
+    expect(find.text('倍速恢复失败，请重试'), findsNothing);
+  });
+
+  testWidgets('changing permanent speed waits for a pending boost restore', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.delayRestore = true;
+    await open(tester, query: '?fullscreen=1');
+    final session = backend.opened.single as _DelayedRestoreSession;
+    await tester.longPress(find.byKey(const ValueKey('player-video')));
+    await tester.pump();
+    expect(session.speeds, [2, 1]);
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pump();
+    await tester.tap(find.text('1.25×'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.speeds, [2, 1]);
+    expect(container.read(libraryProvider).playbackSpeed, 1);
+    session.restore.complete();
+    await tester.pumpAndSettle();
+    expect(session.speeds, [2, 1, 1.25]);
+    expect(container.read(libraryProvider).playbackSpeed, 1.25);
+    expect(find.text('2× 加速中'), findsNothing);
+    final start = session.position;
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.position - start, const Duration(milliseconds: 1250));
+  });
+  testWidgets('boost restore failure blocks a later permanent speed change', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.delayRestore = true;
+    await open(tester, query: '?fullscreen=1');
+    final session = backend.opened.single as _DelayedRestoreSession;
+    await tester.longPress(find.byKey(const ValueKey('player-video')));
+    await tester.pump();
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pump();
+    await tester.tap(find.text('1.25×'));
+    await tester.pump(const Duration(milliseconds: 300));
+    session.restore.completeError(PlatformException(code: 'player_error'));
+    await tester.pumpAndSettle();
+    expect(find.text('倍速恢复失败，请重试'), findsOneWidget);
+    expect(session.speeds, [2, 1]);
+    expect(container.read(libraryProvider).playbackSpeed, 1);
+  });
+  testWidgets('pausing during boost restores speed before staying paused', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    final session = backend.opened.single;
+    final press = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey('player-video'))),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('2× 加速中'), findsOneWidget);
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    expect(find.text('2× 加速中'), findsNothing);
+    expect(session.currentEvent.status, PlayerStatus.paused);
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pumpAndSettle();
+    final start = session.position;
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.position - start, const Duration(seconds: 1));
+    await press.up();
+    await tester.pump();
+  });
+  testWidgets('repeated pause taps wait once for boost restore', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.delayRestore = true;
+    await open(tester, query: '?fullscreen=1');
+    final session = backend.opened.single as _DelayedRestoreSession;
+    await tester.longPress(find.byKey(const ValueKey('player-video')));
+    await tester.pump();
+    expect(session.speeds, [2, 1]);
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.pauses, 0);
+    session.restore.complete();
+    await tester.pumpAndSettle();
+    expect(session.pauses, 1);
+    expect(session.currentEvent.status, PlayerStatus.paused);
+    expect(find.text('2× 加速中'), findsNothing);
+  });
+  testWidgets('background during boost restore pauses once after returning', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.delayRestore = true;
+    await open(tester, query: '?fullscreen=1');
+    final session = backend.opened.single as _DelayedRestoreSession;
+    await tester.longPress(find.byKey(const ValueKey('player-video')));
+    await tester.pump();
+    expect(session.speeds, [2, 1]);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(session.pauses, 0);
+    session.restore.complete();
+    await tester.pump();
+    expect(session.pauses, 1);
+    expect(session.currentEvent.status, PlayerStatus.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(session.pauses, 1);
+    expect(session.speeds, [2, 1]);
+    expect(find.text('2× 加速中'), findsNothing);
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pumpAndSettle();
+    final start = session.position;
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.position - start, const Duration(seconds: 1));
+  });
+  testWidgets('fullscreen locks gestures and switches episodes in place', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    await tester.tap(find.byTooltip('全屏播放'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('锁定屏幕'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('暂停'), findsNothing);
+    await tester.fling(
+      find.byKey(const ValueKey('player-video')),
+      const Offset(0, -300),
+      900,
+    );
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(1));
+    await tester.tap(find.byTooltip('解除锁定'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('选集'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    expect(backend.opened.first.currentEvent.status, PlayerStatus.disposed);
+    expect(backend.opened, hasLength(2));
+    expect(find.byTooltip('退出全屏'), findsOneWidget);
+    await tester.fling(
+      find.byKey(const ValueKey('player-video')),
+      const Offset(0, -300),
+      900,
+    );
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(3));
+    await tester.tap(find.byTooltip('退出全屏'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('全屏播放'), findsOneWidget);
+    await backend.opened.last.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('全剧已看完'), findsOneWidget);
+    expect(backend.opened, hasLength(3));
+  });
+
+  testWidgets('all six speed choices drive playback and rewind stops at zero', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    final session = backend.opened.single;
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pumpAndSettle();
+    for (final rate in [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]) {
+      final label = '${rate == rate.round() ? rate.toInt() : rate}×';
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(container.read(libraryProvider).playbackSpeed, rate);
+      await session.seek(Duration.zero);
+      await tester.pump(const Duration(seconds: 2));
+      expect(session.position.inMilliseconds, (2000 * rate).round());
+    }
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('回退 15 秒'));
+    await tester.pump();
+    expect(session.position, Duration.zero);
+  });
+
+  testWidgets('a failed speed write cannot undo the next saved speed', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    final session = backend.opened.single;
+    final delayed = Completer<void>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var rejected = false;
+    messenger.setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+      call,
+    ) async {
+      if (call.method == 'writeState' &&
+          !rejected &&
+          jsonDecode(call.arguments as String)['playbackSpeed'] == 1.25) {
+        rejected = true;
+        await delayed.future;
+        throw PlatformException(code: 'storage_error');
+      }
+      return null;
+    });
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1.25×'));
+    await tester.pump();
+    await tester.tap(find.text('1.75×'));
+    await tester.pump();
+    expect(rejected, isTrue);
+    delayed.complete();
+    await tester.pumpAndSettle();
+    expect(container.read(libraryProvider).playbackSpeed, 1.75);
+    await session.seek(Duration.zero);
+    await tester.pump(const Duration(seconds: 2));
+    expect(session.position.inMilliseconds, 3500);
+  });
+
+  testWidgets(
+    'player settings, favorite, speed, rewind and automatic next episode',
+    (tester) async {
+      setupPlayer();
+      await open(tester);
+      await tester.tap(find.byTooltip('收藏'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(libraryProvider).isFavorite('summer-letter'),
+        isTrue,
+      );
+      await tester.tap(find.byTooltip('播放设置'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.5×'));
+      await tester.pumpAndSettle();
+      expect(container.read(libraryProvider).playbackSpeed, 1.5);
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      final session = backend.opened.single;
+      await session.seek(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 2));
+      expect(session.position, const Duration(seconds: 23));
+      await tester.tap(find.byTooltip('回退 15 秒'));
+      await tester.pump();
+      expect(session.position, const Duration(seconds: 8));
+      await session.seek(const Duration(seconds: 44));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(2));
+      expect(session.currentEvent.status, PlayerStatus.disposed);
+      expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
+      await container
+          .read(libraryProvider.notifier)
+          .setPlaybackPreferences(autoPlay: false);
+      await backend.opened.last.seek(const Duration(seconds: 44));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(2));
+      expect(find.text('本集已播完'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'resume times out despite late pause and isolates the old request',
+    (tester) async {
+      setupPlayer();
+      final session = _InterruptedSession(
+        duration: const Duration(seconds: 45),
+        label: 'test',
+      );
+      backend.firstSession = session;
+      await open(tester);
+      await session.seek(const Duration(seconds: 17));
+      await tester.pump();
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 31));
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pump();
+      await session.pause();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 29));
+      expect(find.text('重试'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('加载超时，请检查网络后重试'), findsOneWidget);
+      expect(session.currentEvent.status, PlayerStatus.disposed);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      session.resume.completeError(TimeoutException('late'));
+      await tester.pump();
+      expect(backend.opened.last.position.inSeconds, 17);
+      expect(find.byTooltip('暂停'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'replay waits for actual playback and recovers from a stalled seek',
+    (tester) async {
+      setupPlayer();
+      final session = _InterruptedSession(
+        duration: const Duration(seconds: 45),
+        label: 'test',
+      );
+      backend.firstSession = session;
+      await container
+          .read(libraryProvider.notifier)
+          .setPlaybackPreferences(autoPlay: false);
+      await open(tester);
+      await session.seek(const Duration(seconds: 44));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('本集已播完'), findsOneWidget);
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pump();
+      expect(session.position, Duration.zero);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      // A late time update can carry the completed state from the last run.
+      await session.seek(session.duration);
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await tester.pump(const Duration(seconds: 31));
+      expect(find.text('重试'), findsOneWidget);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(backend.opened.last.position, Duration.zero);
+      expect(find.byTooltip('暂停'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'background during lookup requires manual play even after return',
+    (tester) async {
+      final catalog = _PendingAssetCatalog();
+      setupPlayer(catalog: catalog);
+      await openHome(tester);
+      container.read(routerProvider).go('/play/summer-letter/summer-letter-01');
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(catalog.token, isNotNull);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 35));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final demo = DemoCatalogRepository();
+      final episode = await demo.findEpisode('summer-letter-01');
+      catalog.lookup.complete(await demo.findAsset(episode!.assetId));
+      await tester.pumpAndSettle();
+      expect(backend.opened.single.currentEvent.status, PlayerStatus.ready);
+      expect(catalog.prepared, isNull);
+      await tester.pump(const Duration(seconds: 31));
+      expect(find.text('重试'), findsNothing);
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pumpAndSettle();
+      expect(backend.opened.single.currentEvent.status, PlayerStatus.playing);
+      expect(catalog.prepared, 'summer-letter-02');
+    },
+  );
+
+  testWidgets(
+    'one background transition pauses only once and preserves manual pause',
+    (tester) async {
+      setupPlayer();
+      final session = _LifecycleSession();
+      backend.firstSession = session;
+      await open(tester);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+      expect(session.pauses, 1);
+      expect(find.byTooltip('播放'), findsOneWidget);
+      await tester.tap(find.byTooltip('播放'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(session.pauses, 2);
+      expect(find.byTooltip('播放'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'manual pause at the end prevents auto advance and duplicate pause',
+    (tester) async {
+      setupPlayer();
+      final session = _LifecycleSession()..ignorePause = true;
+      backend.firstSession = session;
+      await open(tester);
+      await session.seek(const Duration(seconds: 44));
+      await tester.pump();
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('暂停'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(1));
+      expect(session.pauses, 1);
+      expect(find.byTooltip('播放'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('重试'), findsNothing);
+    },
+  );
+
+  for (final background in [false, true]) {
+    testWidgets(
+      'unconfirmed pause releases the player (background: $background)',
+      (tester) async {
+        setupPlayer();
+        final pending = Completer<void>();
+        final session = _LifecycleSession()
+          ..ignorePause = !background
+          ..pendingPause = pending;
+        backend.firstSession = session;
+        await open(tester);
+        await tester.pump(const Duration(seconds: 2));
+        final position = session.position;
+        if (background) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        } else {
+          await tester.tap(find.byTooltip('暂停'));
+        }
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(session.currentEvent.status, PlayerStatus.disposed);
+        expect(find.text('暂停失败，请重试'), findsOneWidget);
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        expect(backend.opened.last.position, position);
+        if (background) pending.completeError(PlatformException(code: 'late'));
+        await tester.pump();
+        expect(find.byTooltip('暂停'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('background interrupts replay before its delayed seek returns', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await container
+        .read(libraryProvider.notifier)
+        .setPlaybackPreferences(autoPlay: false);
+    await open(tester);
+    await session.seek(const Duration(seconds: 44));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    final pending = Completer<void>();
+    session.replaySeek = pending;
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('播放'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pumpAndSettle();
+    expect(session.currentEvent.status, PlayerStatus.playing);
+  });
+
+  testWidgets('a delayed initial play failure cannot end a newer manual play', (
+    tester,
+  ) async {
+    final catalog = _PreparingCatalog();
+    setupPlayer(catalog: catalog);
+    final pending = Completer<void>();
+    final session = _LifecycleSession()..pendingPlay = pending;
+    backend.firstSession = session;
+    await openHome(tester);
+    container.read(routerProvider).go('/play/summer-letter/summer-letter-01');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(backend.opened.single, session);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(session.pauses, 1);
+    expect(catalog.prepared, isNull);
+    session.pendingPlay = null;
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pumpAndSettle();
+    expect(catalog.prepared, 'summer-letter-02');
+    pending.completeError(PlatformException(code: 'stale_play'));
+    await tester.pumpAndSettle();
+    expect(find.text('重试'), findsNothing);
+    expect(session.currentEvent.status, PlayerStatus.playing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(catalog.prepared, isNull);
+    await tester.tap(find.byTooltip('播放'));
+    await tester.pumpAndSettle();
+    expect(catalog.prepared, 'summer-letter-02');
+  });
+
+  testWidgets('release errors on switch offer a retry', (tester) async {
+    setupPlayer();
+    backend.firstSession = _LifecycleSession()..failCleanup = true;
+    await open(tester);
+    await tester.tap(find.byTooltip('下一集'));
+    await tester.pumpAndSettle();
+    expect(find.text('切集失败，请重试'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('暂停'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a native release failure on exit does not escape the route', (
+    tester,
+  ) async {
+    setupPlayer();
+    backend.firstSession = _LifecycleSession()..failCleanup = true;
+    await open(tester);
+    container.read(routerProvider).go('/');
+    await tester.pumpAndSettle();
+    expect(backend.opened.single.currentEvent.status, PlayerStatus.disposed);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unknown duration keeps elapsed time and background checkpoint', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _InterruptedSession(
+      duration: const Duration(seconds: 45),
+      label: 'test',
+    )..reportDuration = false;
+    backend.firstSession = session;
+    await open(tester);
+    await session.seek(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('00:03'), findsOneWidget);
+    expect(find.text('--:--'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 35));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    final saved = container
+        .read(libraryProvider)
+        .progressByWorkId['summer-letter']!;
+    expect(saved.position.inSeconds, 3);
+    expect(saved.duration, Duration.zero);
+    await tester.tap(find.byTooltip('播放'));
+    session.resume.complete();
+    await tester.pump(const Duration(seconds: 31));
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(backend.opened.last.position.inSeconds, 3);
+  });
+
+  testWidgets(
+    'timeout keeps progress for retry and explicit restart ignores saved position',
+    (tester) async {
+      setupPlayer();
+      await container
+          .read(libraryProvider.notifier)
+          .saveProgress(
+            workId: 'summer-letter',
+            episodeId: 'summer-letter-01',
+            position: const Duration(seconds: 26),
+            duration: const Duration(seconds: 45),
+          );
+      backend.fail = true;
+      await open(tester);
+      expect(find.text('加载超时，请检查网络后重试'), findsOneWidget);
+      expect(
+        container
+            .read(libraryProvider)
+            .progressByWorkId['summer-letter']!
+            .position
+            .inSeconds,
+        26,
+      );
+      backend.fail = false;
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(backend.opened.single.position.inSeconds, 26);
+      container
+          .read(routerProvider)
+          .go('/play/summer-letter/summer-letter-01?start=0');
+      await tester.pumpAndSettle();
+      expect(backend.opened.last.position, Duration.zero);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(backend.opened.last.currentEvent.status, PlayerStatus.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(backend.opened.last.currentEvent.status, PlayerStatus.paused);
+    },
+  );
+
+  test(
+    'OHOS forwards media headers, speed and keeps actual duration on transient zero',
+    () async {
+      const methods = MethodChannel('reelo.player.remote-speed-test');
+      const events = EventChannel('reelo.player/events/remote-speed-test');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      late MockStreamHandlerEventSink sink;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        calls.add(call);
+        if (call.method == 'create') return {'playerId': 12, 'textureId': 32};
+        return null;
+      });
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(onListen: (_, events) => sink = events),
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(methods, null);
+        messenger.setMockStreamHandler(events, null);
+      });
+      final session =
+          await OhosPlayerBackend(
+            methodChannel: methods,
+            eventChannelFactory: (_) => events,
+          ).open(
+            const MediaAsset(
+              id: 'm',
+              workId: 'w',
+              episodeId: 'e',
+              displayName: 'test',
+              path: 'https://example.test/sample.mp4',
+              mimeType: 'video/mp4',
+              duration: Duration.zero,
+              redistributable: false,
+              isRemote: true,
+              headers: {'Referer': 'https://example.test/'},
+            ),
+          );
+      expect(calls.last.arguments['isRemote'], true);
+      expect(calls.last.arguments['headers'], {
+        'Referer': 'https://example.test/',
+      });
+      await session.setSpeed(1.5);
+      expect(calls.last.method, 'setSpeed');
+      expect(calls.last.arguments, {'playerId': 12, 'speed': 1.5});
+      await expectLater(session.setSpeed(-1), throwsArgumentError);
+      sink.success({
+        'status': 'playing',
+        'durationMs': 145833,
+        'positionMs': 2000,
+      });
+      sink.success({'status': 'playing', 'durationMs': 0, 'positionMs': 2100});
+      await Future<void>.delayed(Duration.zero);
+      expect(session.duration.inMilliseconds, 145833);
+      await session.dispose();
+    },
+  );
+}

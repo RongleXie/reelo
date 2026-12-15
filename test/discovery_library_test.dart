@@ -1,0 +1,541 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/app.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/core/router.dart';
+import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/features/pages.dart';
+
+class _PagedSource extends DemoCatalogRepository
+    implements PaginatedCatalogRepository {
+  int loads = 0;
+  bool failNext = true;
+
+  @override
+  String? get searchScopeNotice => null;
+
+  @override
+  Future<List<Work>> moreByGenre(String genre, int page) async {
+    loads++;
+    if (failNext) {
+      failNext = false;
+      throw StateError('offline');
+    }
+    if (page > 2) return [];
+    return [
+      (await featured()).first,
+      for (var i = 0; i < 12; i++) _sample('extra-$i'),
+    ];
+  }
+
+  @override
+  Future<Work?> findWork(String workId) async =>
+      workId.startsWith('extra-') ? _sample(workId) : super.findWork(workId);
+}
+
+class _LibrarySource extends _PagedSource implements RefreshableCatalog {
+  final requests = <String>[];
+  bool refreshed = false;
+
+  @override
+  Future<List<Work>> refreshFeatured() => featured();
+
+  @override
+  Future<Work?> refreshWork(String workId) {
+    refreshed = true;
+    return findWork(workId);
+  }
+
+  @override
+  Future<Work?> findWork(String workId) async {
+    requests.add(workId);
+    if (requests.length == 1) {
+      if (workId == 'extra-0') throw StateError('offline');
+    }
+    if (workId == 'extra-1' && !refreshed) return _sample(workId, count: 2);
+    return super.findWork(workId);
+  }
+}
+
+class _DiscoverySource extends DemoCatalogRepository {
+  final results = [
+    _sample('hg:7714345386122431512', count: 2),
+    for (int i = 0; i < 11; i++) _sample('hg:91000$i', count: 2),
+  ];
+
+  @override
+  Future<List<String>> genres() async => ['悬疑'];
+
+  @override
+  Future<List<Work>> featured() async => results.take(2).toList();
+
+  @override
+  Future<List<Work>> byGenre(String genre) async =>
+      genre == '悬疑' ? results : featured();
+
+  @override
+  Future<List<Work>> search(String query) async =>
+      results.where((work) => work.title.contains(query)).toList();
+
+  @override
+  Future<Work?> findWork(String workId) async =>
+      results.singleWhere((work) => work.id == workId);
+}
+
+Work _sample(String id, {int count = 65, String? posterUrl}) => Work(
+  id: id,
+  title: '嫌疑人的秘密2藏金生死线 · $id',
+  tagline: '悬疑',
+  description: '神秘的线索引导他们重新走回了雨夜。' * 6,
+  genres: const ['悬疑'],
+  posterColors: const [0xff223344, 0xff334455],
+  accentColor: 0xff223344,
+  badge: '新剧',
+  posterUrl: posterUrl,
+  isRemote: true,
+  totalEpisodeCount: 88,
+  episodes: [
+    for (int i = 1; i <= count; i++)
+      Episode(
+        id: '$id-$i',
+        workId: id,
+        number: i,
+        title: '第 $i 集',
+        duration: Duration.zero,
+        assetId: '$id-$i',
+      ),
+  ],
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('reelo.storage');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  String? saved;
+  setUp(() {
+    saved = null;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readState') return saved;
+      if (call.method == 'writeState') saved = call.arguments as String;
+      return null;
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  ProviderContainer create(CatalogRepository source) {
+    final container = ProviderContainer(
+      overrides: [catalogRepositoryProvider.overrideWithValue(source)],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  Future<void> showPage(
+    WidgetTester tester,
+    ProviderContainer container,
+    String path,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    container.read(routerProvider).go(path);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  test(
+    'schema one preserves unknown duration, preferences and independent history clearing',
+    () async {
+      saved = jsonEncode({
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+        'progress': [],
+      });
+      final source = DemoCatalogRepository();
+      final first = create(source);
+      final store = first.read(libraryProvider.notifier);
+      await store.ensureReady();
+      expect(first.read(libraryProvider).autoPlay, isTrue);
+      await store.saveProgress(
+        workId: 'hg:123',
+        episodeId: 'hg:123:1',
+        position: const Duration(seconds: 34),
+        duration: Duration.zero,
+      );
+      await store.setAppearance(compactPosters: true, lightTheme: true);
+      await store.setPlaybackPreferences(autoPlay: false, playbackSpeed: 1.75);
+      for (final word in ['夏风', '回声', ' 夏风 ']) {
+        await store.rememberSearch(word);
+      }
+      final restored = create(source);
+      final writer = restored.read(libraryProvider.notifier);
+      await writer.ensureReady();
+      final state = restored.read(libraryProvider);
+      expect(state.progressByWorkId['hg:123']!.position.inSeconds, 34);
+      expect(state.searchHistory, ['夏风', '回声']);
+      expect(state.autoPlay, isFalse);
+      expect(state.playbackSpeed, 1.75);
+      expect(state.compactPosters && state.lightTheme, isTrue);
+      await writer.clear(historyOnly: true);
+      expect(restored.read(libraryProvider).favoriteWorkIds, {'summer-letter'});
+      expect(restored.read(libraryProvider).progressByWorkId, isEmpty);
+      await writer.forgetSearch('夏风');
+      expect(restored.read(libraryProvider).searchHistory, ['回声']);
+      await writer.clear();
+      expect(restored.read(libraryProvider).favoriteWorkIds, isEmpty);
+      expect(restored.read(libraryProvider).lightTheme, isTrue);
+    },
+  );
+
+  testWidgets(
+    'mood filters have matches, can be undone and recommendations repeat searches',
+    (tester) async {
+      final container = create(DemoCatalogRepository());
+      await showPage(tester, container, '/discover');
+      expect(find.byType(PosterCard), findsNWidgets(3));
+      await tap(tester, find.widgetWithText(InkWell, '想磕糖'));
+      expect(find.byType(PosterCard), findsOneWidget);
+      expect(
+        tester.widget<PosterCard>(find.byType(PosterCard)).work.title,
+        '夏风有信',
+      );
+      await tap(tester, find.widgetWithText(InkWell, '想磕糖'));
+      await tap(tester, find.widgetWithText(TextButton, '夏风有信'));
+      expect(find.byType(PosterCard), findsOneWidget);
+      expect(container.read(libraryProvider).searchHistory, ['夏风有信']);
+      await tap(tester, find.byTooltip('清空搜索'));
+      await tap(tester, find.widgetWithText(InputChip, '夏风有信'));
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '夏风有信',
+      );
+      await tap(tester, find.byTooltip('清空搜索'));
+      await tap(tester, find.text('清空'));
+      expect(find.byType(InputChip), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'pagination retries, deduplicates, and retains results and scroll across tabs',
+    (tester) async {
+      final source = _PagedSource();
+      final container = create(source);
+      await showPage(tester, container, '/discover');
+      await tap(tester, find.text('加载更多'));
+      await tap(tester, find.text('加载失败，重试'));
+      expect(find.byType(PosterCard), findsNWidgets(15));
+      await tap(tester, find.text('加载更多'));
+      expect(find.text('加载更多'), findsNothing);
+      expect(source.loads, 3);
+      double offset() =>
+          tester.widget<ReeloPage>(find.byType(ReeloPage)).controller!.offset;
+      final savedOffset = offset();
+      expect(savedOffset, greaterThan(200));
+      final router = container.read(routerProvider);
+      router.go('/profile');
+      await tester.pumpAndSettle();
+      router.go('/discover');
+      await tester.pumpAndSettle();
+      expect(find.byType(PosterCard), findsNWidgets(15));
+      expect(offset(), closeTo(savedOffset, 1));
+      expect(source.loads, 3);
+    },
+  );
+
+  testWidgets(
+    'genre and search restore scrolled results after detail and tab changes',
+    (tester) async {
+      final source = _DiscoverySource();
+      final container = create(source);
+      await showPage(tester, container, '/discover');
+      final router = container.read(routerProvider);
+      double offset() =>
+          tester.widget<ReeloPage>(find.byType(ReeloPage)).controller!.offset;
+
+      Future<void> roundTrip() async {
+        expect(find.byType(PosterCard), findsNWidgets(12));
+        final target = find.byType(PosterCard).at(9);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        final before = offset();
+        expect(before, greaterThan(200));
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+          source.results[9].id,
+        );
+        await tap(tester, find.text('返回'));
+        expect(offset(), closeTo(before, 1));
+        router.go('/profile');
+        await tester.pumpAndSettle();
+        router.go('/discover');
+        await tester.pumpAndSettle();
+        expect(find.byType(PosterCard), findsNWidgets(12));
+        expect(offset(), closeTo(before, 1));
+      }
+
+      final genre = find.widgetWithText(InkWell, '悬疑').first;
+      await tap(tester, genre);
+      await roundTrip();
+      expect(
+        find.descendant(of: genre, matching: find.byIcon(Icons.check_rounded)),
+        findsOneWidget,
+      );
+      final field = find.byType(TextField);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '秘密');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await roundTrip();
+      expect(tester.widget<TextField>(field).controller!.text, '秘密');
+      expect(find.text('搜索结果'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'related detail returns to expanded synopsis and copies the selected series URL',
+    (tester) async {
+      final source = _DiscoverySource();
+      final container = create(source);
+      final first = source.results.first;
+      await showPage(tester, container, '/detail/${first.id}');
+      await tap(tester, find.text('展开简介'));
+      expect(find.text('同题材好剧'), findsOneWidget);
+      final related = find.byType(PosterCard);
+      expect(tester.widget<PosterCard>(related).work.id, source.results[1].id);
+      await tap(tester, related);
+      expect(
+        tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+        source.results[1].id,
+      );
+      await tap(tester, find.text('返回'));
+      expect(
+        tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+        first.id,
+      );
+      expect(find.text('收起'), findsOneWidget);
+      String? copied;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tap(tester, find.byTooltip('复制作品链接'));
+      expect(
+        copied,
+        'https://hongguoduanju.com/detail?series_id=7714345386122431512',
+      );
+      expect(find.text('作品链接已复制'), findsOneWidget);
+    },
+  );
+
+  testWidgets('profile counts, about and clear confirm preserve preferences', (
+    tester,
+  ) async {
+    final container = create(DemoCatalogRepository());
+    final store = container.read(libraryProvider.notifier);
+    await store.toggleFavorite('summer-letter');
+    await store.toggleFavorite('extra-1');
+    await store.saveProgress(
+      workId: 'extra-1',
+      episodeId: 'extra-1-2',
+      position: const Duration(seconds: 33),
+      duration: const Duration(minutes: 1),
+    );
+    await store.setPlaybackPreferences(autoPlay: false);
+    await showPage(tester, container, '/profile');
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('收藏与观看进度保存在本机'), findsOneWidget);
+    await tap(tester, find.text('关于 Reelo'));
+    expect(find.byType(AboutDialog), findsOneWidget);
+    expect(find.text('0.1.0'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final original = saved;
+    await tap(tester, find.text('清除观看数据'));
+    await tap(tester, find.text('取消'));
+    expect(saved, original);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    await tap(tester, find.text('清除观看数据'));
+    await tap(tester, find.text('清除'));
+    expect(find.text('观看数据已清除'), findsOneWidget);
+    expect(find.text('0'), findsNWidgets(2));
+    final restored = create(DemoCatalogRepository());
+    await restored.read(libraryProvider.notifier).ensureReady();
+    expect(restored.read(libraryProvider).favoriteWorkIds, isEmpty);
+    expect(restored.read(libraryProvider).progressByWorkId, isEmpty);
+    expect(restored.read(libraryProvider).autoPlay, isFalse);
+  });
+
+  testWidgets('a failed network poster keeps the gradient and episode label', (
+    tester,
+  ) async {
+    final work = _sample(
+      'extra-1',
+      posterUrl: 'https://example.invalid/missing.jpg',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: PosterArtwork(work: work)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final image = find.byType(Image);
+    expect(tester.widget<Image>(image).image, isA<NetworkImage>());
+    final fallback = find.descendant(
+      of: image,
+      matching: find.byType(DecoratedBox),
+    );
+    final decoration =
+        tester.widget<DecoratedBox>(fallback).decoration as BoxDecoration;
+    expect(decoration.gradient!.colors, work.posterColors.map(Color.new));
+    expect(find.text('共 88 集'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('library batches lookups and confirms bulk removal', (
+    tester,
+  ) async {
+    final source = _LibrarySource();
+    final container = create(source);
+    final store = container.read(libraryProvider.notifier);
+    for (var index = 0; index < 15; index++) {
+      await store.toggleFavorite('extra-$index');
+    }
+    await showPage(tester, container, '/library');
+    expect(source.requests, hasLength(12));
+    expect(find.text('作品暂时无法读取，记录已保留。'), findsOneWidget);
+    await tap(tester, find.text('重试'));
+    expect(source.requests.last, 'extra-0');
+    expect(source.requests, hasLength(13));
+    await tap(tester, find.text('加载更多'));
+    expect(source.requests, hasLength(16));
+    expect(find.byType(PosterCard), findsNWidgets(15));
+    await tap(tester, find.text('管理'));
+    await tap(tester, find.byType(Checkbox).first);
+    await tap(tester, find.byType(Checkbox).at(1));
+    await tap(tester, find.text('移除 (2)'));
+    await tap(tester, find.text('取消'));
+    expect(container.read(libraryProvider).favoriteWorkIds, hasLength(15));
+    await tap(tester, find.text('移除 (2)'));
+    await tap(tester, find.text('确认'));
+    expect(container.read(libraryProvider).favoriteWorkIds, hasLength(13));
+    expect(find.byType(PosterCard), findsNWidgets(13));
+  });
+
+  testWidgets('withdrawn episode refresh retains progress', (tester) async {
+    final container = create(_LibrarySource());
+    final store = container.read(libraryProvider.notifier);
+    await store.saveProgress(
+      workId: 'extra-1',
+      episodeId: 'extra-1-44',
+      position: const Duration(seconds: 31),
+      duration: Duration.zero,
+    );
+    await showPage(tester, container, '/detail/extra-1');
+    expect(find.text('暂无可续播剧集'), findsOneWidget);
+    await tap(tester, find.text('刷新选集'));
+    expect(find.text('续看第 44 集'), findsOneWidget);
+    expect(
+      container.read(libraryProvider).recentProgress.single.position.inSeconds,
+      31,
+    );
+    expect(find.text('44'), findsOneWidget);
+  });
+
+  testWidgets(
+    'large Chinese titles fit narrow light layouts with reduced motion',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final container = create(_PagedSource());
+      final store = container.read(libraryProvider.notifier);
+      await store.setAppearance(compactPosters: true, lightTheme: true);
+      await showPage(tester, container, '/detail/extra-1');
+      tester.view.physicalSize = const Size(320, 700);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is HeroMode && !widget.enabled,
+        ),
+        findsWidgets,
+      );
+      await tap(tester, find.text('收藏'));
+      expect(find.text('已收藏'), findsOneWidget);
+      await store.saveProgress(
+        workId: 'extra-1',
+        episodeId: 'extra-1-44',
+        position: const Duration(seconds: 31),
+        duration: Duration.zero,
+      );
+      container.read(routerProvider).go('/library');
+      await tester.pumpAndSettle();
+      expect(find.byType(PosterCard), findsOneWidget);
+      await tap(tester, find.text('观看历史'));
+      expect(find.text('继续第 44 集'), findsOneWidget);
+      await tap(tester, find.text('清空历史'));
+      await tap(tester, find.text('确认'));
+      expect(find.text('还没有观看记录'), findsOneWidget);
+      expect(container.read(libraryProvider).favoriteWorkIds, {'extra-1'});
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'long episode lists locate saved episode across groups in both orders',
+    (tester) async {
+      final container = create(_PagedSource());
+      await container
+          .read(libraryProvider.notifier)
+          .saveProgress(
+            workId: 'extra-1',
+            episodeId: 'extra-1-44',
+            position: const Duration(seconds: 11),
+            duration: Duration.zero,
+          );
+      await showPage(tester, container, '/detail/extra-1');
+      expect(find.text('44'), findsOneWidget);
+      expect(find.text('1'), findsNothing);
+      await tap(tester, find.text('1–30'));
+      expect(find.text('44'), findsNothing);
+      await tap(tester, find.text('定位当前集'));
+      expect(find.text('44'), findsOneWidget);
+      await tap(tester, find.text('倒序'));
+      expect(find.text('65'), findsOneWidget);
+      expect(find.text('44'), findsOneWidget);
+      await tap(tester, find.text('展开简介'));
+      expect(find.text('收起'), findsOneWidget);
+      expect(find.text('从第 1 集看'), findsOneWidget);
+    },
+  );
+}

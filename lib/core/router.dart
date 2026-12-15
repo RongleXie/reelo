@@ -1,36 +1,61 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../domain/models.dart';
 import '../features/pages.dart';
 import '../shared/app_shell.dart';
+import 'providers.dart';
 
-final televisionProvider = Provider<bool>(
-  (ref) => const String.fromEnvironment('REELO_DEVICE') == 'tv',
-);
+final televisionProvider = Provider<bool>((ref) {
+  const override = String.fromEnvironment('REELO_DEVICE');
+  if (override.isNotEmpty) return override == 'tv';
+  return ref.watch(deviceTypeProvider).asData?.value == 'tv';
+});
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final television = ref.watch(televisionProvider);
   final router = GoRouter(
     routes: [
       ShellRoute(
-        builder: (context, state, child) => AppShell(
-          location: state.uri.path,
-          television: television,
-          child: child,
+        builder: (context, state, child) => Consumer(
+          builder: (context, ref, _) => AppShell(
+            location: state.uri.path,
+            television: ref.watch(televisionProvider),
+            child: child,
+          ),
         ),
         routes: [
           GoRoute(path: '/', builder: (context, state) => const HomePage()),
           GoRoute(
             path: '/discover',
-            builder: (context, state) => const DiscoverPage(),
+            builder: (context, state) =>
+                DiscoverPage(genre: state.uri.queryParameters['genre'] ?? ''),
           ),
           GoRoute(
             path: '/library',
-            builder: (context, state) => const LibraryPage(),
+            builder: (context, state) => LibraryPage(
+              history: state.uri.queryParameters['tab'] == 'history',
+            ),
           ),
           GoRoute(
             path: '/profile',
             builder: (context, state) => const ProfilePage(),
+          ),
+          GoRoute(
+            path: '/detail/:workId',
+            builder: (context, state) => DetailPage(
+              workId: state.pathParameters['workId']!,
+              preview: state.extra is Work ? state.extra as Work : null,
+            ),
+          ),
+          GoRoute(
+            path: '/play/:workId/:episodeId',
+            builder: (context, state) => PlayerPage(
+              fromStart: state.uri.queryParameters['start'] == '0',
+              fullscreen: state.uri.queryParameters['fullscreen'] == '1',
+              locked: state.uri.queryParameters['locked'] == '1',
+              workId: state.pathParameters['workId']!,
+              episodeId: state.pathParameters['episodeId']!,
+            ),
           ),
         ],
       ),

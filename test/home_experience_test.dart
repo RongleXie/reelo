@@ -1,0 +1,290 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/app.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/core/router.dart';
+import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/features/pages.dart';
+import 'package:reelo/playback/player_backend.dart';
+import 'package:reelo/shared/app_shell.dart';
+
+Future<ProviderContainer> _openHome(
+  WidgetTester tester, {
+  CatalogRepository? source,
+  String? saved,
+  Size size = const Size(390, 844),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  const channel = MethodChannel('reelo.storage');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async => null);
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  final container = ProviderContainer(
+    overrides: [
+      catalogRepositoryProvider.overrideWithValue(
+        source ?? DemoCatalogRepository(),
+      ),
+      playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+    ],
+  );
+  addTearDown(container.dispose);
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+  if (saved != null) {
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'summer-letter',
+          episodeId: saved,
+          position: const Duration(seconds: 21),
+          duration: const Duration(seconds: 45),
+        );
+  }
+  await tester.pumpWidget(
+    UncontrolledProviderScope(container: container, child: const ReeloApp()),
+  );
+  await tester.pumpAndSettle();
+  return container;
+}
+
+void main() {
+  testWidgets(
+    'swiping updates the featured work, shelf exclusions and dock tint',
+    (tester) async {
+      await _openHome(tester);
+      Color glow() => tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .map((widget) => widget.decoration)
+          .whereType<BoxDecoration>()
+          .firstWhere((decoration) => decoration.boxShadow != null)
+          .boxShadow!
+          .first
+          .color;
+      final original = glow();
+      expect(
+        tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+        'summer-letter',
+      );
+      await tester.drag(find.text('夏风有信'), const Offset(-165, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+        'rain-echo',
+      );
+      expect(find.text('雨夜回声'), findsOneWidget);
+      expect(glow(), isNot(original));
+      await tester.tap(find.byTooltip('夏风有信'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+        'summer-letter',
+      );
+    },
+  );
+
+  testWidgets('poster flies into a pending detail and favorite animates', (
+    tester,
+  ) async {
+    final source = _PendingDetailCatalog();
+    final container = await _openHome(tester, source: source);
+    final card = find.byType(PosterCard).first;
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final heroes = find.byWidgetPredicate(
+      (widget) => widget is Hero && widget.tag == 'poster-rain-echo',
+      skipOffstage: false,
+    );
+    expect(heroes, findsNWidgets(2));
+    expect(
+      find.descendant(of: heroes, matching: find.byType(PosterArtwork)),
+      findsNothing,
+    );
+    expect(find.text('开始观看'), findsNothing);
+    source.pending.complete(
+      await DemoCatalogRepository().findWork('rain-echo'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.bookmark_border_rounded), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('已收藏'), findsOneWidget);
+    expect(find.byIcon(Icons.bookmark_border_rounded), findsNothing);
+    expect(container.read(libraryProvider).isFavorite('rain-echo'), isTrue);
+    container.read(routerProvider).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsOneWidget);
+  });
+
+  testWidgets('stalled progress save allows a fresh resume after rollback', (
+    tester,
+  ) async {
+    final container = await _openHome(tester, saved: 'summer-letter-02');
+    final gate = Completer<void>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+      call,
+    ) async {
+      if (!gate.isCompleted) {
+        await gate.future;
+        throw PlatformException(code: 'storage_unavailable');
+      }
+      return null;
+    });
+    final failed = expectLater(
+      container
+          .read(libraryProvider.notifier)
+          .saveProgress(
+            workId: 'summer-letter',
+            episodeId: 'summer-letter-03',
+            position: const Duration(seconds: 3),
+            duration: const Duration(seconds: 45),
+          ),
+      throwsA(isA<PlatformException>()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('续看第 3 集'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    final timeoutShown = find.text('片库仍在保存，请稍后重试').evaluate().isNotEmpty;
+    gate.complete();
+    await tester.pumpAndSettle();
+    await failed;
+    expect(timeoutShown, isTrue);
+    expect(find.byType(PlayerPage), findsNothing);
+    await tester.tap(find.text('续看第 2 集'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PlayerPage>(find.byType(PlayerPage)).episodeId,
+      'summer-letter-02',
+    );
+  });
+
+  testWidgets('one tap resumes the exact saved episode', (tester) async {
+    await _openHome(tester, saved: 'summer-letter-02');
+    await tester.tap(find.text('续看第 2 集'));
+    await tester.pumpAndSettle();
+    final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
+    expect(player.workId, 'summer-letter');
+    expect(player.episodeId, 'summer-letter-02');
+    expect(find.text('模拟播放预览'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a withdrawn episode offers reselection, then opens the history tab',
+    (tester) async {
+      final container = await _openHome(tester, saved: 'missing-episode');
+      final router = container.read(routerProvider);
+      await tester.tap(find.text('继续观看'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+        'summer-letter',
+      );
+      expect(
+        container
+            .read(libraryProvider)
+            .progressByWorkId['summer-letter']
+            ?.episodeId,
+        'missing-episode',
+      );
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('观看记录'));
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.uri.queryParameters['tab'],
+        'history',
+      );
+      expect(find.text('还没有收藏的短剧'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'shelves use supported genres, deduplicate and navigate to their category',
+    (tester) async {
+      final catalog = _ShelfCatalog();
+      final container = await _openHome(
+        tester,
+        source: catalog,
+        size: const Size(1024, 768),
+      );
+      expect(find.text('悬疑精选'), findsOneWidget);
+      expect(find.text('跟着线索找真相，猜猜谁在说谎'), findsOneWidget);
+      expect(find.text('更多短剧'), findsOneWidget);
+      final cards = tester.widgetList<PosterCard>(find.byType(PosterCard));
+      expect(cards.map((card) => card.work.id).toSet(), {'a', 'b', 'c', 'd'});
+      expect(cards.length, 4);
+      await tester.drag(find.text('本期主推'), const Offset(0, 360));
+      await tester.pumpAndSettle();
+      expect(catalog.refreshes, 1);
+      await tester.tap(find.text('全部').first);
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(routerProvider)
+            .routerDelegate
+            .currentConfiguration
+            .uri
+            .queryParameters['genre'],
+        '悬疑',
+      );
+    },
+  );
+}
+
+class _PendingDetailCatalog extends DemoCatalogRepository {
+  final pending = Completer<Work?>();
+
+  @override
+  Future<Work?> findWork(String workId) => pending.future;
+}
+
+class _ShelfCatalog extends DemoCatalogRepository
+    implements RefreshableCatalog {
+  int refreshes = 0;
+
+  @override
+  Future<List<Work>> refreshFeatured() {
+    refreshes++;
+    return featured();
+  }
+
+  @override
+  Future<Work?> refreshWork(String workId) => findWork(workId);
+
+  @override
+  Future<List<Work>> featured() async => [
+    (await super.featured()).first,
+    for (final id in ['a', 'a', 'b', 'c', 'd'])
+      Work(
+        id: id,
+        title: id,
+        tagline: '',
+        description: '',
+        genres: id == 'd' ? const ['甜宠'] : const ['悬疑'],
+        episodes: const [],
+        posterColors: const [0xFF303349, 0xFF1D1D1E],
+        accentColor: 0xFF6633EE,
+        badge: '',
+      ),
+  ];
+}

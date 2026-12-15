@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   flutter_riverpod: 3.0.3
   go_router: 16.3.0
+  web: 1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -19,3 +20,14 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/demo/
+    - assets/artwork/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: NotoSansSC
+      fonts:
+        - asset: assets/fonts/NotoSansSC-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansSC-Bold.ttf
+          weight: 700

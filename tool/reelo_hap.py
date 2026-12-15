@@ -1,0 +1,394 @@
+"""Build Reelo on GitHub Actions or verify a downloaded HarmonyOS package."""
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from zipfile import BadZipFile, ZipFile
+
+if __package__:
+    from .verify_demo_media import verified_digests
+else:
+    from verify_demo_media import verified_digests
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CACHE = ROOT / '.tmp'
+BUNDLE = 'io.github.ronglexie.reelo'
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def check_assets(archive):
+    digests = verified_digests()
+    for name in ('NotoSansSC-Regular.ttf', 'NotoSansSC-Bold.ttf', 'OFL.txt'):
+        path = f'assets/fonts/{name}'
+        digests[path] = hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+    for path, expected in digests.items():
+        try:
+            data = archive.read('resources/rawfile/flutter_assets/' + path)
+        except KeyError as error:
+            raise ValueError(f'Missing packaged asset: {path}') from error
+        if not data or hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f'Packaged asset differs from {path}')
+
+
+def device_types(value):
+    if (not isinstance(value, list) or not value or
+            not all(isinstance(item, str) and item.strip() for item in value) or
+            len(set(value)) != len(value)):
+        raise ValueError('Invalid device types')
+    return sorted(value)
+
+
+def check_artifact(hap):
+    app = read_json(ROOT / 'ohos/AppScope/app.json5')['app']
+    version = f"{app['versionName']}+{app['versionCode']}"
+    pubspec = (ROOT / 'pubspec.yaml').read_text(encoding='utf-8')
+    if app['bundleName'] != BUNDLE or f'version: {version}' not in pubspec.splitlines():
+        raise ValueError('Check bundleName and synchronize pubspec.yaml and AppScope/app.json5')
+    with ZipFile(hap) as archive:
+        if archive.testzip() or len(set(archive.namelist())) != len(archive.namelist()):
+            raise ValueError('Corrupt HAP or duplicate entries')
+        manifest = json.loads(archive.read('module.json'))
+        for field in ('versionName', 'versionCode', 'bundleName'):
+            if manifest['app'][field] != app[field]:
+                raise ValueError(f'Unexpected {field} in HAP')
+        module = manifest['module']
+        project = read_json(ROOT / 'ohos/entry/src/main/module.json5')['module']
+        if (manifest['app']['debug'] or module.get('name') != 'entry' or
+                module.get('type') != 'entry'):
+            raise ValueError('Expected a release build of the entry module')
+        devices = device_types(module.get('deviceTypes'))
+        if (any(module.get(key) != project[key] for key in ('name', 'type', 'mainElement')) or
+                devices != device_types(project['deviceTypes'])):
+            raise ValueError('HAP entry or device types differ from the project')
+        for entry in ('ets/modules.abc', 'libs/arm64-v8a/libapp.so', 'libs/arm64-v8a/libflutter.so'):
+            if not archive.getinfo(entry).file_size:
+                raise ValueError(f'Empty package entry: {entry}')
+        check_assets(archive)
+    return {'bundle': BUNDLE, 'version': version, 'abi': 'arm64-v8a',
+            'mainAbility': module['mainElement'], 'deviceTypes': devices,
+            'bytes': hap.stat().st_size, 'sha256': hashlib.sha256(hap.read_bytes()).hexdigest()}
+
+
+def verify_signature(studio, hap):
+    java = studio / 'jbr/bin/java.exe'
+    jar = studio / 'sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar'
+    with tempfile.TemporaryDirectory(dir=CACHE) as directory:
+        work = Path(directory)
+        profile = work / 'profile.p7b'
+        result = work / 'result.json'
+        for args in (
+            ['verify-app', '-inFile', hap, '-outCertChain', work / 'chain.cer', '-outProfile', profile],
+            ['verify-profile', '-inFile', profile, '-outFile', result],
+        ):
+            process = subprocess.run([java, '-jar', jar, *args], cwd=work, capture_output=True)
+            if process.returncode:
+                detail = (process.stdout + process.stderr).decode('utf-8', errors='replace').strip()
+                raise ValueError(f'SDK {args[0]} failed: {detail[-1200:]}')
+        data = read_json(result)
+        content = data['content']
+        if not data['verifiedPassed'] or content['bundle-info']['bundle-name'] != BUNDLE:
+            raise ValueError('Invalid profile or bundle name')
+        return content['type']
+
+
+def verify_app_pack(studio, app_pack):
+    with ZipFile(app_pack) as archive:
+        if archive.testzip() or len(set(archive.namelist())) != len(archive.namelist()):
+            raise ValueError('Corrupt App Pack or duplicate entries')
+        modules = [name for name in archive.namelist() if name.lower().endswith('.hap')]
+        if len(modules) != 1:
+            raise ValueError('Expected exactly one module HAP in the App Pack')
+        if 'pack.info' not in archive.namelist():
+            raise ValueError('App Pack is missing pack.info')
+        try:
+            pack_info = json.loads(archive.read('pack.info'))
+            summary_app = pack_info['summary']['app']
+            pack_modules = pack_info['summary']['modules']
+            packages = pack_info['packages']
+        except (KeyError, TypeError, json.JSONDecodeError) as error:
+            raise ValueError('Invalid App Pack metadata in pack.info') from error
+        if (not isinstance(summary_app, dict) or not isinstance(pack_modules, list) or
+                not isinstance(packages, list)):
+            raise ValueError('Invalid App Pack metadata in pack.info')
+        with tempfile.TemporaryDirectory(dir=CACHE) as directory:
+            module_hap = Path(directory) / 'entry.hap'
+            module_hap.write_bytes(archive.read(modules[0]))
+            module = check_artifact(module_hap)
+    app = read_json(ROOT / 'ohos/AppScope/app.json5')['app']
+    if (summary_app.get('bundleName') != module['bundle'] or
+            summary_app.get('bundleName') != app['bundleName'] or
+            summary_app.get('version') != {'code': app['versionCode'], 'name': app['versionName']}):
+        raise ValueError('App Pack summary does not match the project bundle and version')
+    if (len(pack_modules) != 1 or not isinstance(pack_modules[0], dict) or
+            not isinstance(pack_modules[0].get('distro'), dict) or
+            pack_modules[0]['distro'].get('moduleType') != 'entry' or
+            pack_modules[0]['distro'].get('moduleName') != 'entry' or
+            pack_modules[0].get('mainAbility') != module['mainAbility'] or
+            len(packages) != 1 or not isinstance(packages[0], dict) or
+            packages[0].get('moduleType') != 'entry' or
+            packages[0].get('name') != Path(modules[0]).stem):
+        raise ValueError('App Pack module metadata does not match its entry HAP')
+    for item in (pack_modules[0], packages[0]):
+        if device_types(item.get('deviceType')) != module['deviceTypes']:
+            raise ValueError('App Pack device types do not match its entry HAP')
+    return {'bundle': module['bundle'], 'version': module['version'],
+            'mainAbility': module['mainAbility'], 'deviceTypes': module['deviceTypes'],
+            'abi': module['abi'], 'module': modules[0],
+            'moduleBytes': module['bytes'], 'moduleSha256': module['sha256'],
+            'bytes': app_pack.stat().st_size,
+            'sha256': hashlib.sha256(app_pack.read_bytes()).hexdigest(),
+            'moduleSignature': 'DevEco Testing Only cloud signing pending'}
+
+
+def build_environment(studio):
+    env = os.environ.copy()
+    tools = ['bin', 'tool/node']
+    env['PATH'] = os.pathsep.join([str(studio / path) for path in tools] + [env['PATH']])
+    env['DEVECO_SDK_HOME'] = env['HOS_SDK_HOME'] = str(studio / 'sdk')
+    for key, name in [('PUB_CACHE', 'pub-cache'), ('HVIGOR_USER_HOME', 'hvigor-home'),
+                      ('npm_config_cache', 'npm-cache'), ('USERPROFILE', 'ohpm-home'),
+                      ('TMP', 'temp'), ('TEMP', 'temp')]:
+        path = CACHE / name
+        path.mkdir(parents=True, exist_ok=True)
+        env[key] = str(path)
+    return env
+
+
+@contextmanager
+def build_lock():
+    import msvcrt
+
+    # Closing the handle releases the Windows byte-range lock, also on failure.
+    with (CACHE / 'reelo-hap.lock').open('a+b') as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise ValueError('Another Reelo HAP build is running in this checkout') from error
+        yield
+
+
+@contextmanager
+def build_workspace():
+    # ArkTS cache filenames can exceed MAX_PATH. Use the extended Windows
+    # path for Python cleanup and a normal path for Flutter and Hvigor.
+    parent = str(CACHE.resolve())
+    if os.name == 'nt':
+        if parent.startswith('\\\\'):
+            parent = '\\\\?\\UNC\\' + parent[2:]
+        else:
+            parent = '\\\\?\\' + parent
+    with tempfile.TemporaryDirectory(dir=parent, prefix='hap-') as directory:
+        yield CACHE / Path(directory).name
+
+
+def stage_sources(work):
+    # The pinned Flutter fork rewrites host configuration during pub get.
+    # Keep every Flutter and Hvigor invocation inside the same private copy.
+    for name in ('pubspec.yaml', 'pubspec.lock', '.metadata', 'analysis_options.yaml'):
+        if (ROOT / name).is_file():
+            shutil.copyfile(ROOT / name, work / name)
+    for name in ('lib', 'assets'):
+        shutil.copytree(ROOT / name, work / name)
+    ignore = shutil.ignore_patterns(
+        '.sign', '.idea', '.hvigor', '.omx', '.preview', '.cxx', '.test', 'build',
+        'node_modules', 'oh_modules', 'local.properties', 'package.json', 'package-lock.json',
+        'oh-package-lock.json5', 'GeneratedPluginRegistrant.ets', 'flutter_assets',
+        'libapp.so', 'libflutter.so', 'libvmservice_snapshot.so', '*.p12', '*.p7b', '*.cer',
+    )
+    shutil.copytree(ROOT / 'ohos', work / 'ohos', ignore=ignore)
+
+
+def build_hap(studio, sdk, signed, offline, work, app_pack=False):
+    pinned = read_json(ROOT / 'toolchain.json')
+    version = read_json(sdk / 'bin/cache/flutter.version.json')
+    if (version['frameworkRevision'] != pinned['flutter']['revision'] or
+            version['flutterVersion'] != pinned['flutter']['version'] or
+            version['dartSdkVersion'] != pinned['dart']['version']):
+        raise ValueError('Run flutter --version using the pinned SDK in toolchain.json')
+    signing = ROOT / 'ohos/.sign'
+    if signed and not (signing / 'sign-config.json5').is_file():
+        raise ValueError('Configure default signing in DevEco under ohos/.sign first')
+    stage_sources(work)
+    host = work / 'ohos'
+    if not signed:
+        profile = host / 'build-profile.json5'
+        config = read_json(profile)
+        for product in config['app']['products']:
+            product.pop('signingConfig', None)
+        profile.write_text(json.dumps(config), encoding='utf-8')
+    env = build_environment(studio)
+    pub = [sdk / 'bin/flutter.bat', 'pub', 'get', '--enforce-lockfile']
+    if offline:
+        pub.append('--offline')
+    subprocess.run(pub, cwd=work, env=env, check=True)
+
+    # Match the pinned fork's installHvigorPlugin and updateLocalProperties.
+    # Invoking Hvigor directly permits the SDK signing service in --daemon mode.
+    app = read_json(host / 'AppScope/app.json5')['app']
+    local = host / 'local.properties'
+    settings = {
+        'hwsdk.dir': (studio / 'sdk').as_posix(),
+        'flutter.sdk': sdk.as_posix(),
+        'flutter.versionName': app['versionName'],
+        'flutter.versionCode': app['versionCode'],
+    }
+    lines = local.read_text(encoding='utf-8').splitlines() if local.exists() else []
+    lines = [line for line in lines if line.partition('=')[0].strip() not in settings]
+    lines.extend(f'{key}={value}' for key, value in settings.items())
+    local.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    plugin = sdk / 'packages/flutter_tools/hvigor'
+    manifest = host / 'package.json'
+    source = ROOT / 'ohos/package.json'
+    package = read_json(source) if source.exists() else {}
+    package.setdefault('dependencies', {})['flutter-hvigor-plugin'] = f'file:{plugin}'
+    manifest.write_text(json.dumps(package), encoding='utf-8')
+    subprocess.run([studio / 'tool/node/npm.cmd', 'install', '--no-audit', '--no-fund'],
+                   cwd=host, env=env, check=True)
+    if not signed:
+        return assemble_artifact(studio, host, env, False, app_pack)
+    # Reference DevEco's private config without duplicating signing material.
+    link = host / '.sign'
+    junction(studio, signing, link)
+    try:
+        return assemble_artifact(studio, host, env, True, app_pack)
+    finally:
+        link.rmdir()
+
+
+def junction(studio, source, destination):
+    subprocess.run([studio / 'tool/node/node.exe', '-e',
+                    "require('node:fs').symlinkSync(process.argv[1], process.argv[2], 'junction')",
+                    source, destination], check=True)
+
+
+def assemble_artifact(studio, host, env, signed, app_pack):
+    wrapper = studio / 'bin/hvigorw.bat'
+    try:
+        return run_assembly(wrapper, studio, host, env, signed, app_pack)
+    finally:
+        # The daemon holds its current directory open on Windows. Stop only
+        # this temporary project's daemon before removing the workspace.
+        subprocess.run([wrapper, '--stop-daemon'], cwd=host, env=env,
+                       capture_output=True, check=True)
+
+
+def run_assembly(wrapper, studio, host, env, signed, app_pack):
+    task = 'assembleApp' if app_pack else 'assembleHap'
+    command = [wrapper, task, '--daemon',
+               '-p', 'product=default', '-p', 'buildMode=release',
+               '-p', r'FLUTTER_TARGET=lib\main.dart', '-p', 'TARGET_PLATFORM=ohos-arm64']
+    artifact_name = 'App Pack' if app_pack else 'ARM64 release HAP'
+    print(f'Building {artifact_name}...', flush=True)
+    result = subprocess.run(command, cwd=host, env=env, capture_output=True)
+    output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
+    if result.returncode and 'EPERM' in output and 'symlink' in output:
+        # Windows users without the symlink privilege can link SDK directories
+        # with junctions in this project's private Hvigor workspace.
+        projects = CACHE / 'hvigor-home/project_caches'
+        matches = [path for path in projects.glob('*/workspace/node_modules/@ohos')
+                   if str(path) in output and re.fullmatch('[0-9a-f]{32}', path.parents[2].name)]
+        if len(matches) != 1:
+            raise ValueError('Cannot identify the local Hvigor workspace')
+        for name in ('hvigor', 'hvigor-ohos-plugin'):
+            destination = matches[0] / name
+            if not destination.exists():
+                junction(studio, studio / 'tool/hvigor' / name, destination)
+        result = subprocess.run(command, cwd=host, env=env, capture_output=True)
+        output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
+    if result.returncode:
+        detail = output.strip()[-2400:]
+        raise ValueError(f'{task} failed. Check the Flutter SDK, local dependencies and signing configuration. {detail}')
+    if app_pack:
+        output_dir = host / 'build/outputs/default'
+        suffix = 'signed' if signed else 'unsigned'
+        packages = list(output_dir.glob(f'*-{suffix}.app'))
+        if len(packages) != 1:
+            names = ', '.join(package.name for package in packages) or 'none'
+            raise ValueError(f'Expected one {suffix} App Pack output, found {names}')
+        return packages[0]
+    name = 'entry-default-signed.hap' if signed else 'entry-default-unsigned.hap'
+    return host / 'entry/build/default/outputs/default' / name
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--studio', type=Path, default=os.environ.get('DEVECO_STUDIO_HOME'))
+    parser.add_argument('--flutter', type=Path, default=os.environ.get('FLUTTER_ROOT'))
+    parser.add_argument('--offline', action='store_true', help='Restore from the local Pub cache')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--verify', type=Path, metavar='SIGNED_HAP')
+    mode.add_argument('--verify-app-pack', type=Path, metavar='SIGNED_APP')
+    mode.add_argument('--unsigned', action='store_true',
+                      help='Build without the local DevEco signing directory.')
+    parser.add_argument('--app-pack', action='store_true',
+                        help='Build a HarmonyOS App Pack.')
+    args = parser.parse_args()
+    verifying = args.verify or args.verify_app_pack
+    if not args.studio or (not verifying and not args.flutter):
+        parser.error('Specify --studio and, for a build, --flutter')
+    if not verifying and os.environ.get('GITHUB_ACTIONS') != 'true':
+        parser.error('Build via GitHub Actions > Reelo build > Run workflow')
+    CACHE.mkdir(exist_ok=True)
+    studio = args.studio.resolve()
+    if verifying:
+        verify_and_export(studio, args, verifying.resolve())
+        return
+    with build_lock(), build_workspace() as work:
+        artifact = build_hap(studio, args.flutter.resolve(), not args.unsigned,
+                             args.offline, work, args.app_pack)
+        verify_and_export(studio, args, artifact)
+
+
+def verify_and_export(studio, args, hap):
+    app_pack = args.app_pack or bool(args.verify_app_pack)
+    is_verification = bool(args.verify or args.verify_app_pack)
+    report = verify_app_pack(studio, hap) if app_pack else check_artifact(hap)
+    if not app_pack and not args.unsigned:
+        report['profile'] = verify_signature(studio, hap)
+        if not is_verification and report['profile'] != 'debug':
+            raise ValueError('Expected a development signing profile')
+    if not is_verification:
+        suffix = 'unsigned' if args.unsigned else 'signed'
+        artifact_name = f'reelo-default-{suffix}.app' if app_pack else hap.name
+        if app_pack:
+            destinations = [
+                ROOT / 'build/ohos/app' / artifact_name,
+                ROOT / 'ohos/build/outputs/default' / artifact_name,
+            ]
+        else:
+            destinations = [ROOT / 'build/ohos/hap' / artifact_name]
+        artifact_bytes = hap.read_bytes()
+        for destination in destinations:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+                stage = Path(directory) / artifact_name
+                stage.write_bytes(artifact_bytes)
+                if hashlib.sha256(stage.read_bytes()).hexdigest() != report['sha256']:
+                    raise ValueError('Artifact changed while copying')
+                stage.replace(destination)
+        report['file'] = destinations[0].relative_to(ROOT).as_posix()
+        if app_pack:
+            report['devEcoUploadFile'] = destinations[1].relative_to(ROOT).as_posix()
+        report['flutter'] = read_json(ROOT / 'toolchain.json')['flutter']['revision']
+        report['signing'] = suffix
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (BadZipFile, KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f'Reelo HAP: {error}')

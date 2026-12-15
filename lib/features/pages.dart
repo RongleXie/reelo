@@ -1,62 +1,415 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/cancellation_token.dart';
+import '../core/providers.dart';
+import '../core/router.dart';
 import '../core/theme.dart';
+import '../data/catalog_repository.dart';
+import '../data/library_repository.dart';
+import '../domain/models.dart';
+import '../playback/player_backend.dart';
 import '../shared/app_shell.dart';
+import 'library_transfer.dart';
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+part 'home_page.dart';
+part 'player_page.dart';
+
+class DiscoverPage extends ConsumerStatefulWidget {
+  const DiscoverPage({super.key, this.genre = ''});
+  final String genre;
+
+  @override
+  ConsumerState<DiscoverPage> createState() => _DiscoverPageState();
+}
+
+final _discoveryProvider = Provider((ref) => _DiscoverySession());
+
+class _DiscoverySession {
+  String genre = '';
+  String query = '';
+  String mood = '';
+  int page = 1;
+  bool hasMore = true;
+  double offset = 0;
+  List<Work>? results;
+}
+
+const _moodGenres = {
+  '想磕糖': {'甜宠', '爱情', '青春', '浪漫'},
+  '放松一下': {'治愈', '喜剧', '搞笑', '萌宝'},
+  '烧脑追凶': {'悬疑', '推理', '犯罪', '探案'},
+  '痛快逆袭': {'逆袭', '复仇', '重生', '战神'},
+};
+
+bool _matchesMood(Work work, String mood) =>
+    work.genres.any((genre) => _moodGenres[mood]!.any(genre.contains));
+
+class _DiscoverPageState extends ConsumerState<DiscoverPage> {
+  late final CatalogRepository _catalog;
+  late final _DiscoverySession _session;
+  late final ScrollController _scroll;
+  final _searchController = TextEditingController();
+  Timer? _searchDebounce;
+  String _query = '';
+  String _genre = '';
+  String _mood = '';
+  int _page = 1;
+  final _moreWorks = <Work>[];
+  bool _loadingMore = false;
+  bool _moreFailed = false;
+  bool _hasMore = true;
+  late Future<List<Work>> _results;
+  late Future<List<String>> _genres;
+
+  @override
+  void initState() {
+    super.initState();
+    _catalog = ref.read(catalogRepositoryProvider);
+    _genres = _catalog.genres();
+    _session = ref.read(_discoveryProvider);
+    final restore = widget.genre.isEmpty && _session.results != null;
+    _scroll = ScrollController(
+      initialScrollOffset: restore ? _session.offset : 0,
+      keepScrollOffset: false,
+    );
+    _scroll.addListener(() => _session.offset = _scroll.offset);
+    if (restore) {
+      _query = _session.query;
+      _genre = _session.genre;
+      _mood = _session.mood;
+      _page = _session.page;
+      _hasMore = _session.hasMore;
+      _searchController.text = _query;
+      _results = Future.value(_session.results);
+    } else {
+      _genre = widget.genre;
+      _reload();
+    }
+  }
+
+  @override
+  void didUpdateWidget(DiscoverPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.genre != widget.genre) _selectGenre(widget.genre);
+  }
+
+  void _rememberResults(List<Work> works) {
+    _session
+      ..genre = _genre
+      ..mood = _mood
+      ..query = _query
+      ..page = _page
+      ..hasMore = _hasMore
+      ..results = works;
+  }
+
+  void _reload() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _session.offset = 0;
+    _session.results = null;
+    _page = 1;
+    _moreWorks.clear();
+    _loadingMore = false;
+    _moreFailed = false;
+    _hasMore = true;
+    final catalog = ref.read(catalogRepositoryProvider);
+    final request = _query.isNotEmpty
+        ? catalog.search(_query)
+        : catalog.byGenre(_genre);
+    late final Future<List<Work>> result;
+    result = request.then((works) {
+      if (mounted && identical(_results, result)) _rememberResults(works);
+      return works;
+    });
+    _results = result;
+  }
+
+  Future<void> _loadMore(List<Work> firstPage) async {
+    if (_loadingMore || !_hasMore) return;
+    final request = _results;
+    final nextPage = _page + 1;
+    final catalog = ref.read(catalogRepositoryProvider);
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
+    try {
+      final works = _query.isEmpty
+          ? await catalog.moreByGenre(_genre, nextPage)
+          : await catalog.searchMore(_query);
+      if (!mounted || !identical(request, _results)) return;
+      final known = {
+        ...firstPage.map((work) => work.id),
+        ..._moreWorks.map((work) => work.id),
+      };
+      final added = works.where((work) => known.add(work.id)).toList();
+      setState(() {
+        _page = nextPage;
+        _hasMore = _query.isEmpty ? added.isNotEmpty : catalog.canSearchMore;
+        _moreWorks.addAll(added);
+        _rememberResults([...firstPage, ..._moreWorks]);
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || !identical(request, _results)) return;
+      setState(() {
+        _loadingMore = false;
+        _moreFailed = true;
+      });
+    }
+  }
+
+  void _setSearch(String value, {bool immediate = false}) {
+    _searchDebounce?.cancel();
+    _catalog.cancelSearch();
+    if (immediate && value.trim().isNotEmpty) {
+      _saveLibraryChange(
+        context,
+        ref.read(libraryProvider.notifier).rememberSearch(value),
+      );
+    }
+    void commit() {
+      if (!mounted) return;
+      setState(() {
+        _query = value.trim();
+        _genre = '';
+        _mood = '';
+        _reload();
+      });
+    }
+
+    if (immediate) {
+      commit();
+    } else {
+      _searchDebounce = Timer(const Duration(milliseconds: 350), commit);
+    }
+  }
+
+  void _selectGenre(String genre) {
+    _searchDebounce?.cancel();
+    _catalog.cancelSearch();
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _genre = genre;
+      _mood = '';
+      _reload();
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _catalog.cancelSearch();
+    _scroll.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return _Page(
+    final catalog = ref.read(catalogRepositoryProvider);
+    return ReeloPage(
+      title: '发现',
+      controller: _scroll,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const ReeloWordmark(),
-          const SizedBox(height: 40),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(32),
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF522138), Color(0xFF211928), reeloSurface],
+          TextField(
+            controller: _searchController,
+            onChanged: _setSearch,
+            onSubmitted: (value) => _setSearch(value, immediate: true),
+            maxLength: 100,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              counterText: '',
+              hintText: '搜索你想看的故事',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(
+                tooltip: '清空搜索',
+                onPressed: () {
+                  _searchController.clear();
+                  _setSearch('', immediate: true);
+                },
+                icon: const Icon(Icons.close_rounded),
               ),
-              border: Border.all(color: reeloAccent.withValues(alpha: 0.2)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.play_circle_outline_rounded, size: 56),
-                const SizedBox(height: 32),
-                Text(
-                  '好戏，即刻入场。',
-                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  '你的下一部心动短剧，从 Reelo 开始。',
-                  style: TextStyle(fontSize: 17, height: 1.7),
-                ),
-                const SizedBox(height: 28),
-                FilledButton.icon(
-                  onPressed: () => context.go('/discover'),
-                  icon: const Icon(Icons.explore_rounded),
-                  label: const Text('前往发现'),
-                ),
-              ],
             ),
           ),
-          const SizedBox(height: 28),
-          const _EmptyState(
-            icon: Icons.video_library_outlined,
-            title: '内容正在准备中',
-            description: '当前版本尚未接入内容源，接入后将在这里展示短剧。',
+          if (_query.isEmpty && _genre.isEmpty)
+            _RecentSearches(
+              onSelect: (value) {
+                _searchController.text = value;
+                _setSearch(value, immediate: true);
+              },
+            ),
+          const SizedBox(height: 12),
+          FutureBuilder<List<String>>(
+            future: _genres,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _CatalogLoadFailure(
+                  onRetry: () => setState(() {
+                    _genres = catalog.genres();
+                  }),
+                );
+              }
+              final genres = snapshot.data ?? const <String>[];
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _GenreFilterChip(
+                      label: '全部',
+                      selected:
+                          _genre.isEmpty && _query.isEmpty && _mood.isEmpty,
+                      onPressed: () => _selectGenre(''),
+                    ),
+                    for (final genre in genres)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: _GenreFilterChip(
+                          label: genre,
+                          selected: _genre == genre,
+                          onPressed: () => _selectGenre(genre),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 20),
+
+          FutureBuilder<List<Work>>(
+            key: ObjectKey(_results),
+            future: _results,
+            initialData: _session.results,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return _CatalogLoadFailure(onRetry: () => setState(_reload));
+              }
+              if (!snapshot.hasData &&
+                  snapshot.connectionState == ConnectionState.waiting) {
+                return const ReeloLoading();
+              }
+              final firstPage = snapshot.data ?? const <Work>[];
+              final loaded = [...firstPage, ..._moreWorks];
+              final works = _mood.isEmpty
+                  ? loaded
+                  : loaded.where((work) => _matchesMood(work, _mood)).toList();
+              final moods = _moodGenres.keys.where(
+                (mood) => loaded.any((work) => _matchesMood(work, mood)),
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_query.isEmpty &&
+                      _genre.isEmpty &&
+                      loaded.isNotEmpty) ...[
+                    if (moods.isNotEmpty)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final mood in moods)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: _GenreFilterChip(
+                                  selected: _mood == mood,
+                                  label: mood,
+                                  onPressed: () => setState(() {
+                                    _mood = _mood == mood ? '' : mood;
+                                    _session.mood = _mood;
+                                  }),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    if (_mood.isEmpty)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            Text(
+                              '推荐搜索',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            for (final work in loaded.take(3))
+                              TextButton(
+                                onPressed: () {
+                                  _searchController.text = work.title;
+                                  _setSearch(work.title, immediate: true);
+                                },
+                                child: Text(work.title),
+                              ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_query.isNotEmpty && catalog.searchScopeNotice != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        catalog.searchScopeNotice!,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  if (works.isEmpty)
+                    ReeloEmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: '没有找到相关短剧',
+                      description: _query.isEmpty
+                          ? '换个关键词或题材，再试一次。'
+                          : '当前范围没有找到“$_query”',
+                      action: '清空重搜',
+                      onAction: () => _selectGenre(''),
+                    )
+                  else ...[
+                    _SectionHeading(
+                      title: _query.isNotEmpty
+                          ? '搜索结果'
+                          : _mood.isNotEmpty
+                          ? _mood
+                          : _genre.isEmpty
+                          ? '全部短剧'
+                          : _genre,
+                      action: '${works.length} 部',
+                    ),
+                    const SizedBox(height: 16),
+                    _WorkGrid(works: works),
+                  ],
+                  if (_query.isEmpty
+                      ? catalog.supportsPagination && _hasMore
+                      : catalog.canSearchMore)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: OutlinedButton(
+                          onPressed: _loadingMore
+                              ? null
+                              : () => _loadMore(firstPage),
+                          child: Text(
+                            _loadingMore
+                                ? '正在加载'
+                                : _moreFailed
+                                ? '加载失败，重试'
+                                : _query.isEmpty
+                                ? '加载更多'
+                                : '继续搜索',
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -64,59 +417,262 @@ class HomePage extends StatelessWidget {
   }
 }
 
-class DiscoverPage extends StatelessWidget {
-  const DiscoverPage({super.key});
+Future<void> _saveLibraryChange(
+  BuildContext context,
+  Future<void> operation,
+) async {
+  try {
+    await operation;
+  } catch (_) {
+    if (context.mounted) _showStorageFailure(context);
+  }
+}
+
+class _RecentSearches extends ConsumerWidget {
+  const _RecentSearches({required this.onSelect});
+  final ValueChanged<String> onSelect;
 
   @override
-  Widget build(BuildContext context) {
-    return const _Page(
-      title: '发现',
-      child: _EmptyState(
-        icon: Icons.explore_outlined,
-        title: '下一场好戏，即将相遇',
-        description: '接入内容源后，可在这里搜索短剧、浏览分类与榜单。',
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final recent = ref.watch(libraryProvider).searchHistory;
+    if (recent.isEmpty) return const SizedBox.shrink();
+    final library = ref.read(libraryProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeading(
+          title: '最近搜索',
+          action: '清空',
+          onAction: () => _saveLibraryChange(context, library.forgetSearch()),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final query in recent)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InputChip(
+                    label: Text(
+                      query,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurface,
+                      ),
+                    ),
+                    onPressed: () => onSelect(query),
+                    deleteButtonTooltipMessage: '移除$query',
+                    onDeleted: () => _saveLibraryChange(
+                      context,
+                      library.forgetSearch(query),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
-class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key});
+class _GenreFilterChip extends StatelessWidget {
+  const _GenreFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
 
   @override
-  State<LibraryPage> createState() => _LibraryPageState();
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: onPressed,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF39313B) : Colors.transparent,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                const Icon(Icons.check_rounded, size: 15, color: Colors.white),
+                const SizedBox(width: 5),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: selected
+                      ? Colors.white
+                      : Theme.of(context).brightness == Brightness.light
+                      ? const Color(0xFF504959)
+                      : const Color(0xFFCAC9D2),
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
-class _LibraryPageState extends State<LibraryPage> {
-  bool _history = false;
+class LibraryPage extends ConsumerStatefulWidget {
+  const LibraryPage({super.key, this.history = false});
+  final bool history;
+
+  @override
+  ConsumerState<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends ConsumerState<LibraryPage> {
+  final _checked = <String>{};
+  bool _editing = false;
+
+  void _selectTab(int index) {
+    setState(() {
+      _selected = index;
+      _checked.clear();
+      _editing = false;
+    });
+  }
+
+  Future<void> _remove({bool clearHistory = false}) async {
+    final history = _selected == 1;
+    final ids = Set<String>.of(_checked);
+    final label = clearHistory
+        ? '清空观看历史'
+        : history
+        ? '移除选中记录'
+        : '取消选中收藏';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$label？'),
+        content: Text(
+          clearHistory ? '将删除全部观看进度，保留收藏。' : '将移除选中的 ${ids.length} 部短剧。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('确认'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final library = ref.read(libraryProvider.notifier);
+    try {
+      if (clearHistory) {
+        await library.clear(historyOnly: true);
+      } else {
+        await library.removeEntries(ids, history: history);
+      }
+      if (mounted) _selectTab(_selected);
+    } catch (_) {
+      if (mounted) _showStorageFailure(context);
+    }
+  }
+
+  late int _selected = widget.history ? 1 : 0;
+
+  @override
+  void didUpdateWidget(LibraryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.history != oldWidget.history) _selectTab(widget.history ? 1 : 0);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return _Page(
+    final library = ref.watch(libraryProvider);
+    return ReeloPage(
       title: '片库',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            children: [
-              ChoiceChip(
-                label: const Text('我的收藏'),
-                selected: !_history,
-                onSelected: (_) => setState(() => _history = false),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).brightness == Brightness.light
+                  ? Theme.of(context).colorScheme.surfaceContainerHighest
+                  : const Color(0xFF15161B),
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: Row(
+                children: [
+                  _LibraryTab(
+                    label: '我的收藏',
+                    count: library.favoriteWorkIds.length,
+                    selected: _selected == 0,
+                    onTap: () => _selectTab(0),
+                  ),
+                  const SizedBox(width: 4),
+                  _LibraryTab(
+                    label: '观看历史',
+                    count: library.progressByWorkId.length,
+                    selected: _selected == 1,
+                    onTap: () => _selectTab(1),
+                  ),
+                ],
               ),
-              ChoiceChip(
-                label: const Text('观看历史'),
-                selected: _history,
-                onSelected: (_) => setState(() => _history = true),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: 32),
-          _EmptyState(
-            icon: _history ? Icons.history_rounded : Icons.bookmark_border,
-            title: _history ? '还没有观看记录' : '还没有收藏的短剧',
-            description: _history ? '开始观看后，在这里继续追剧。' : '遇到喜欢的短剧后，可在这里找到收藏。',
+          if (_selected == 0
+              ? library.favoriteWorkIds.isNotEmpty
+              : library.recentProgress.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                children: [
+                  if (_editing)
+                    TextButton(
+                      onPressed: _checked.isEmpty ? null : () => _remove(),
+                      child: Text('移除 (${_checked.length})'),
+                    ),
+                  if (!_editing && _selected == 1)
+                    TextButton(
+                      onPressed: () => _remove(clearHistory: true),
+                      child: const Text('清空历史'),
+                    ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _editing = !_editing;
+                      _checked.clear();
+                    }),
+                    child: Text(_editing ? '完成' : '管理'),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          _SavedWorks(
+            checked: _editing ? _checked : null,
+            onCheck: (id) => setState(() {
+              if (!_checked.add(id)) _checked.remove(id);
+            }),
+            ids: _selected == 0
+                ? library.favoriteWorkIds.toList()
+                : library.recentProgress.map((item) => item.workId).toList(),
+            history: _selected == 1,
           ),
         ],
       ),
@@ -124,36 +680,526 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 }
 
-class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key});
+class _LibraryTab extends StatelessWidget {
+  const _LibraryTab({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: TextButton(
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        foregroundColor: selected
+            ? Theme.of(context).colorScheme.onSurface
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+        backgroundColor: selected
+            ? Theme.of(context).brightness == Brightness.light
+                  ? Theme.of(context).colorScheme.surface
+                  : const Color(0xFF24262D)
+            : Colors.transparent,
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        shape: const StadiumBorder(),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 7,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 13,
+              color: selected ? Theme.of(context).colorScheme.primary : null,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _SavedWorks extends ConsumerStatefulWidget {
+  const _SavedWorks({
+    required this.ids,
+    required this.history,
+    this.compact = false,
+    this.checked,
+    this.onCheck,
+  });
+  final Set<String>? checked;
+  final ValueChanged<String>? onCheck;
+  final List<String> ids;
+  final bool history;
+  final bool compact;
+  @override
+  ConsumerState<_SavedWorks> createState() => _SavedWorksState();
+}
+
+class _SavedWorksState extends ConsumerState<_SavedWorks> {
+  static const _pageSize = 12;
+  int _visible = _pageSize;
+  final Map<String, Future<Work?>> _requests = {};
+
+  @override
+  void didUpdateWidget(_SavedWorks oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.history != oldWidget.history) {
+      _visible = _pageSize;
+      _requests.clear();
+    } else {
+      final ids = widget.ids.toSet();
+      _requests.removeWhere((id, _) => !ids.contains(id));
+    }
+  }
+
+  Future<Work?> _request(String id) => _requests.putIfAbsent(
+    id,
+    () => ref.read(catalogRepositoryProvider).findWork(id),
+  );
 
   @override
   Widget build(BuildContext context) {
-    return _Page(
+    if (widget.ids.isEmpty) {
+      return ReeloEmptyState(
+        icon: widget.history
+            ? Icons.history_rounded
+            : Icons.bookmark_border_rounded,
+        title: widget.history ? '还没有观看记录' : '还没有收藏的短剧',
+        description: widget.history ? '开始观看后，在这里接着看。' : '把喜欢的故事留在这里。',
+        action: '去找剧',
+        onAction: () => context.go('/discover'),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = ref.watch(
+          libraryProvider.select((library) => library.compactPosters),
+        );
+        final columns = widget.history
+            ? 1
+            : compact
+            ? (constraints.maxWidth / 86).floor().clamp(3, 8)
+            : constraints.maxWidth > 800
+            ? 5
+            : constraints.maxWidth > 560
+            ? 4
+            : constraints.maxWidth > 330
+            ? 3
+            : 2;
+        final width = widget.compact
+            ? (constraints.maxWidth * 0.82).clamp(260.0, 360.0)
+            : (constraints.maxWidth - (columns - 1) * 12) / columns;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 16,
+          children: [
+            for (final id in widget.ids.take(_visible))
+              SizedBox(
+                key: ValueKey(id),
+                width: width,
+                child: Stack(
+                  children: [
+                    IgnorePointer(
+                      ignoring: widget.checked != null,
+                      child: FutureBuilder<Work?>(
+                        future: _request(id),
+                        builder: (context, snapshot) {
+                          if (snapshot.connectionState ==
+                              ConnectionState.waiting) {
+                            return SizedBox(
+                              height: widget.history ? 96 : width * 1.5 + 74,
+                              child: const _SkeletonBlock(),
+                            );
+                          }
+                          final work = snapshot.data;
+                          if (snapshot.hasError || work == null) {
+                            return _SavedWorkFailure(
+                              history: widget.history,
+                              onRetry: () => setState(() {
+                                _requests.remove(id);
+                              }),
+                            );
+                          }
+                          final progress = ref
+                              .watch(libraryProvider)
+                              .progressByWorkId[id];
+                          if (widget.history && progress != null) {
+                            return _HistoryCard(work: work, progress: progress);
+                          }
+                          return SizedBox(
+                            height:
+                                width * 1.5 +
+                                74 * MediaQuery.textScalerOf(context).scale(1),
+                            child: PosterCard(work: work),
+                          );
+                        },
+                      ),
+                    ),
+                    if (widget.checked != null)
+                      Positioned.fill(
+                        child: Material(
+                          color: widget.checked!.contains(id)
+                              ? reeloAccent.withValues(alpha: 0.22)
+                              : Colors.transparent,
+                          child: InkWell(
+                            onTap: () => widget.onCheck?.call(id),
+                            child: Align(
+                              alignment: Alignment.topRight,
+                              child: Checkbox(
+                                value: widget.checked!.contains(id),
+                                onChanged: (_) => widget.onCheck?.call(id),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (_visible < widget.ids.length)
+              Center(
+                child: OutlinedButton(
+                  onPressed: () => setState(() => _visible += _pageSize),
+                  child: const Text('加载更多'),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SavedWorkFailure extends StatelessWidget {
+  const _SavedWorkFailure({required this.history, required this.onRetry});
+
+  final bool history;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final retry = Material(
+      color: colors.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onRetry,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.refresh_rounded, color: colors.onSurfaceVariant),
+            const SizedBox(height: 4),
+            const Text('重试', style: TextStyle(fontSize: 13)),
+          ],
+        ),
+      ),
+    );
+    const message = Text('作品暂时无法读取，记录已保留。', style: TextStyle(fontSize: 12));
+    if (history) {
+      return Row(
+        children: [
+          SizedBox(width: 70, height: 96, child: retry),
+          const SizedBox(width: 14),
+          const Expanded(child: message),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(aspectRatio: 2 / 3, child: retry),
+        const SizedBox(height: 8),
+        message,
+      ],
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({required this.work, required this.progress});
+  final Work work;
+  final WatchProgress progress;
+  Episode? get _saved =>
+      work.episodes.where((e) => e.id == progress.episodeId).firstOrNull;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    borderRadius: BorderRadius.circular(15),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: () => context.push(
+        _saved == null
+            ? '/detail/${work.id}'
+            : '/play/${work.id}/${progress.episodeId}',
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 70,
+            height: 96,
+            child: PosterArtwork(work: work, showMetadata: false),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    work.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    _saved == null ? '原集已失效，重新选集' : '继续第 ${_saved!.number} 集',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  LinearProgressIndicator(
+                    value: progress.fraction,
+                    minHeight: 2,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+        ],
+      ),
+    ),
+  );
+}
+
+class ProfilePage extends ConsumerWidget {
+  const ProfilePage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryProvider);
+    return ReeloPage(
       title: '我的',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const CircleAvatar(
-            radius: 36,
-            backgroundColor: reeloSurface,
-            child: Icon(Icons.person_outline_rounded, size: 36),
+          Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF532A41), Color(0xFF292131)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  border: Border.all(color: const Color(0xFF674254)),
+                ),
+                child: const Icon(
+                  Icons.person_outline_rounded,
+                  size: 30,
+                  color: Color(0xFFF4A4BC),
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '欢迎来到 Reelo',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '你的短剧片库',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          Text('欢迎来到 Reelo', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 12),
-          const Text('收藏好戏，留住每一次心动。'),
-          const SizedBox(height: 32),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.info_outline_rounded),
-            title: const Text('关于 Reelo'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => showAboutDialog(
-              context: context,
-              applicationName: 'Reelo',
-              applicationVersion: '0.1.0',
-              children: [const Text('面向手机、平板与电视的短剧应用。当前为工程初始化版本。')],
+          const SizedBox(height: 26),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            decoration: BoxDecoration(
+              border: Border.symmetric(
+                horizontal: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                for (final item in [
+                  (count: library.favoriteWorkIds.length, label: '我的收藏'),
+                  (count: library.progressByWorkId.length, label: '观看历史'),
+                ])
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          '${item.count}',
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          item.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                SwitchListTile.adaptive(
+                  title: const Text('自动连播'),
+                  value: library.autoPlay,
+                  secondary: const Icon(Icons.skip_next_rounded),
+                  onChanged: (value) => _saveLibraryChange(
+                    context,
+                    ref
+                        .read(libraryProvider.notifier)
+                        .setPlaybackPreferences(autoPlay: value),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.speed_rounded),
+                  title: const Text('默认倍速'),
+                  trailing: DropdownButton<double>(
+                    value: library.playbackSpeed,
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      for (final speed in playbackSpeeds)
+                        DropdownMenuItem(value: speed, child: Text('$speed×')),
+                    ],
+                    onChanged: (value) => _saveLibraryChange(
+                      context,
+                      ref
+                          .read(libraryProvider.notifier)
+                          .setPlaybackPreferences(playbackSpeed: value),
+                    ),
+                  ),
+                ),
+                SwitchListTile.adaptive(
+                  title: const Text('紧凑海报'),
+                  value: library.compactPosters,
+                  secondary: const Icon(Icons.grid_view_rounded),
+                  onChanged: (value) => _saveLibraryChange(
+                    context,
+                    ref
+                        .read(libraryProvider.notifier)
+                        .setAppearance(compactPosters: value),
+                  ),
+                ),
+                SwitchListTile.adaptive(
+                  title: const Text('浅色外观'),
+                  value: library.lightTheme,
+                  secondary: const Icon(Icons.light_mode_outlined),
+                  onChanged: (value) => _saveLibraryChange(
+                    context,
+                    ref
+                        .read(libraryProvider.notifier)
+                        .setAppearance(lightTheme: value),
+                  ),
+                ),
+                const Divider(height: 1, indent: 52),
+                const LibraryTransferTile(),
+                const ListTile(
+                  leading: Icon(Icons.storage_rounded),
+                  title: Text('本地观看数据'),
+                  subtitle: Text('收藏与观看进度保存在本机'),
+                ),
+                const Divider(height: 1, indent: 52),
+                ListTile(
+                  leading: const Icon(Icons.cleaning_services_outlined),
+                  title: const Text('清除观看数据'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () async {
+                    final shouldClear = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('清除观看数据？'),
+                        content: const Text('这会删除本机保存的收藏和观看进度，且无法恢复。'),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
+                            child: const Text('取消'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(dialogContext, true),
+                            child: const Text('清除'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (shouldClear != true) return;
+                    try {
+                      await ref.read(libraryProvider.notifier).clear();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('观看数据已清除')),
+                        );
+                      }
+                    } catch (_) {
+                      if (context.mounted) _showStorageFailure(context);
+                    }
+                  },
+                ),
+                const Divider(height: 1, indent: 52),
+                ListTile(
+                  leading: const Icon(Icons.info_outline_rounded),
+                  title: const Text('关于 Reelo'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showAboutDialog(
+                    context: context,
+                    applicationName: 'Reelo',
+                    applicationVersion: '0.1.0',
+                    children: const [Text('面向手机、平板与电视的短剧观看体验。')],
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -162,37 +1208,949 @@ class ProfilePage extends StatelessWidget {
   }
 }
 
-class _Page extends StatelessWidget {
-  const _Page({this.title, required this.child});
+class DetailPage extends ConsumerStatefulWidget {
+  const DetailPage({super.key, required this.workId, this.preview});
+
+  final String workId;
+  final Work? preview;
+
+  @override
+  ConsumerState<DetailPage> createState() => _DetailPageState();
+}
+
+class _DetailPageState extends ConsumerState<DetailPage> {
+  late Future<Work?> _work;
+  bool _expanded = false;
+  Future<List<Work>>? _related;
+
+  Future<List<Work>> _recommendations(Work work) async {
+    final catalog = ref.read(catalogRepositoryProvider);
+    final works = await catalog.featured();
+    return works
+        .where(
+          (other) =>
+              other.id != work.id && other.genres.any(work.genres.contains),
+        )
+        .take(8)
+        .toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(DetailPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workId != widget.workId) {
+      _expanded = false;
+      _related = null;
+      _load();
+    }
+  }
+
+  void _load() =>
+      _work = ref.read(catalogRepositoryProvider).findWork(widget.workId);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Work?>(
+      future: _work,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return ReeloPage(
+            child: Column(
+              children: [
+                const _PageBack(),
+                _CatalogLoadFailure(
+                  description: '读取短剧信息失败，请返回后重试。',
+                  onRetry: () => setState(_load),
+                ),
+              ],
+            ),
+          );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          // A Hero destination must exist on the first route frame. Never use
+          // the catalog preview for episode availability or playback actions.
+          final preview = widget.preview;
+          return ReeloPage(
+            child: Column(
+              children: [
+                const _PageBack(),
+                if (preview != null && preview.id == widget.workId)
+                  _DetailCover(work: preview, tint: Color(preview.accentColor)),
+                const _CatalogSkeleton(showHero: false),
+              ],
+            ),
+          );
+        }
+        final work = snapshot.data;
+        if (work == null) {
+          return const ReeloPage(
+            child: Column(
+              children: [
+                _PageBack(),
+                ReeloEmptyState(
+                  icon: Icons.movie_filter_outlined,
+                  title: '短剧不存在',
+                  description: '这部作品可能已被来源移除。',
+                ),
+              ],
+            ),
+          );
+        }
+        final library = ref.watch(libraryProvider);
+        final saved = library.progressByWorkId[work.id];
+        final missing =
+            saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
+        final info = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            CoverLight(
+              work: work,
+              builder: (context, tint) => _DetailCover(work: work, tint: tint),
+            ),
+            const SizedBox(height: 22),
+            _DetailActions(
+              work: work,
+              favorite: library.isFavorite(work.id),
+              progress: library.progressByWorkId[work.id],
+            ),
+            if (missing || work.episodes.isEmpty) ...[
+              const SizedBox(height: 12),
+              Text(missing ? '原剧集已不可用，已保留观看记录。请刷新或重新选集。' : '当前暂无公开剧集。'),
+              TextButton.icon(
+                onPressed: () => setState(() {
+                  _work = ref
+                      .read(catalogRepositoryProvider)
+                      .refreshWork(work.id);
+                }),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('刷新选集'),
+              ),
+            ] else if (saved != null)
+              TextButton.icon(
+                onPressed: () => context.push(
+                  '/play/${work.id}/${work.episodes.first.id}?start=0',
+                ),
+                icon: const Icon(Icons.replay_rounded),
+                label: const Text('从第 1 集看'),
+              ),
+            const SizedBox(height: 24),
+            const _SectionHeading(title: '剧情简介'),
+            const SizedBox(height: 10),
+            Text(
+              work.description.isEmpty ? '暂无剧情简介' : work.description,
+              maxLines: !_expanded && work.description.length > 60 ? 3 : null,
+              overflow: !_expanded && work.description.length > 60
+                  ? TextOverflow.ellipsis
+                  : TextOverflow.visible,
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                height: 1.75,
+              ),
+            ),
+            if (work.description.length > 60)
+              TextButton(
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? '收起' : '展开简介'),
+              ),
+          ],
+        );
+        final selection = _EpisodeSelection(
+          work: work,
+          selectedId: library.progressByWorkId[work.id]?.episodeId,
+        );
+        return ReeloPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _PageBack(),
+                  const Spacer(),
+                  if (work.isRemote)
+                    IconButton(
+                      tooltip: '复制作品链接',
+                      icon: const Icon(Icons.ios_share_rounded),
+                      onPressed: () async {
+                        final link = Uri.https('hongguoduanju.com', '/detail', {
+                          'series_id': work.id.substring(3),
+                        });
+                        try {
+                          await Clipboard.setData(
+                            ClipboardData(text: link.toString()),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('作品链接已复制')),
+                            );
+                          }
+                        } on PlatformException {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('暂时无法复制链接')),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth > 760) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: info),
+                        const SizedBox(width: 40),
+                        Expanded(flex: 4, child: selection),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [info, const SizedBox(height: 30), selection],
+                  );
+                },
+              ),
+              FutureBuilder<List<Work>>(
+                future: _related ??= _recommendations(work),
+                builder: (context, snapshot) {
+                  final related = snapshot.data;
+                  if (related == null || related.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 28),
+                      const _SectionHeading(title: '同题材好剧'),
+                      const SizedBox(height: 12),
+                      _WorkRow(works: related),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DetailCover extends StatelessWidget {
+  const _DetailCover({required this.work, required this.tint});
+  final Color tint;
+
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final imageWidth =
+          (constraints.maxWidth > 420 ? 132.0 : constraints.maxWidth * 0.34)
+              .clamp(104.0, 150.0);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [tint.withValues(alpha: 0.22), Colors.transparent],
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: imageWidth,
+                child: AspectRatio(
+                  aspectRatio: 2 / 3,
+                  child: HeroMode(
+                    enabled: !MediaQuery.disableAnimationsOf(context),
+                    child: Hero(
+                      tag: 'poster-${work.id}',
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(13),
+                        child: _WorkImage(work: work, asset: work.posterAsset),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        work.sourceName.toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: reeloAccent,
+                          letterSpacing: 1.1,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        work.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 25,
+                          height: 1.16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        work.genres.take(3).join(' · '),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        _workEpisodeLabel(work),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (work.isRemote && work.totalEpisodeCount != null) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          '当前公开 ${work.episodes.length} 集',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _DetailActions extends ConsumerWidget {
+  const _DetailActions({
+    required this.work,
+    required this.favorite,
+    this.progress,
+  });
+
+  final Work work;
+  final bool favorite;
+  final WatchProgress? progress;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final episode = progress == null
+        ? work.episodes.firstOrNull
+        : work.episodes.where((e) => e.id == progress!.episodeId).firstOrNull;
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: episode == null
+                ? null
+                : () => context.push('/play/${work.id}/${episode.id}'),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(
+              episode == null
+                  ? '暂无可续播剧集'
+                  : progress == null
+                  ? '开始观看'
+                  : '续看第 ${episode.number} 集',
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        OutlinedButton.icon(
+          onPressed: () async {
+            try {
+              await ref.read(libraryProvider.notifier).toggleFavorite(work.id);
+            } catch (_) {
+              if (context.mounted) _showStorageFailure(context);
+            }
+          },
+          icon: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: Icon(
+              favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+              key: ValueKey(favorite),
+              size: 19,
+            ),
+          ),
+          label: Text(favorite ? '已收藏' : '收藏'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: favorite
+                ? reeloAccent
+                : Theme.of(context).colorScheme.onSurface,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EpisodeSelection extends StatefulWidget {
+  const _EpisodeSelection({
+    required this.work,
+    this.selectedId,
+    this.replaceRoute = false,
+    this.onSelect,
+    this.selectedFocusNode,
+  });
+  final FocusNode? selectedFocusNode;
+  final ValueChanged<Episode>? onSelect;
+  final Work work;
+  final String? selectedId;
+  final bool replaceRoute;
+  @override
+  State<_EpisodeSelection> createState() => _EpisodeSelectionState();
+}
+
+class _EpisodeSelectionState extends State<_EpisodeSelection> {
+  bool _reverse = false;
+  int? _page;
+
+  @override
+  void didUpdateWidget(_EpisodeSelection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedId != widget.selectedId ||
+        oldWidget.work.id != widget.work.id) {
+      _page = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final episodes = _reverse
+        ? widget.work.episodes.reversed.toList()
+        : widget.work.episodes;
+    final current = episodes.indexWhere((e) => e.id == widget.selectedId);
+    final pages = (episodes.length / 30).ceil().clamp(1, 10000);
+    final page = (_page ?? current ~/ 30).clamp(0, pages - 1);
+    final visible = episodes.skip(page * 30).take(30).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('选集', style: Theme.of(context).textTheme.headlineSmall),
+                Text(
+                  widget.work.isRemote
+                      ? '公开 ${episodes.length} 集'
+                      : '全 ${widget.work.episodeCount} 集',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+            if (episodes.length > 1)
+              Wrap(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      _reverse = !_reverse;
+                      _page = null;
+                    }),
+                    icon: const Icon(Icons.swap_vert_rounded),
+                    label: Text(_reverse ? '恢复正序' : '倒序'),
+                  ),
+                  if (current >= 0 && pages > 1)
+                    TextButton(
+                      onPressed: () => setState(() => _page = null),
+                      child: const Text('定位当前集'),
+                    ),
+                ],
+              ),
+          ],
+        ),
+        if (widget.work.isRemote &&
+            widget.work.totalEpisodeCount != null &&
+            widget.work.totalEpisodeCount! > episodes.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '全剧共 ${widget.work.totalEpisodeCount} 集，以下为当前公开的分集。',
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        if (pages > 1) ...[
+          const SizedBox(height: 14),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var index = 0; index < pages; index++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: TextButton(
+                      onPressed: () => setState(() => _page = index),
+                      style: TextButton.styleFrom(
+                        backgroundColor: page == index
+                            ? reeloAccent.withValues(alpha: 0.16)
+                            : Theme.of(context).colorScheme.surface,
+                        foregroundColor: page == index
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                      child: Text(
+                        '${episodes[index * 30].number}–${episodes[(index * 30 + 29).clamp(0, episodes.length - 1)].number}',
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = ((constraints.maxWidth + 8) ~/ 56).clamp(1, 6);
+            final itemWidth =
+                (constraints.maxWidth - (columns - 1) * 8) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final episode in visible)
+                  SizedBox(
+                    width: itemWidth,
+                    height: 48,
+                    child: _EpisodeNumber(
+                      work: widget.work,
+                      episode: episode,
+                      selected: episode.id == widget.selectedId,
+                      replaceRoute: widget.replaceRoute,
+                      onSelect: widget.onSelect,
+                      focusNode: episode.id == widget.selectedId
+                          ? widget.selectedFocusNode
+                          : null,
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _EpisodeNumber extends StatelessWidget {
+  const _EpisodeNumber({
+    required this.work,
+    required this.episode,
+    required this.selected,
+    required this.replaceRoute,
+    this.onSelect,
+    this.focusNode,
+  });
+  final FocusNode? focusNode;
+  final ValueChanged<Episode>? onSelect;
+  final Work work;
+  final Episode episode;
+  final bool selected;
+  final bool replaceRoute;
+  @override
+  Widget build(BuildContext context) => Material(
+    color: selected
+        ? reeloAccent
+        : Theme.of(context).colorScheme.surfaceContainerHighest,
+    borderRadius: BorderRadius.circular(11),
+    child: InkWell(
+      focusNode: focusNode,
+      autofocus: focusNode != null,
+      borderRadius: BorderRadius.circular(11),
+      onTap: selected && focusNode == null && (replaceRoute || onSelect != null)
+          ? null
+          : () {
+              if (onSelect != null) {
+                onSelect!(episode);
+                return;
+              }
+              final path = '/play/${work.id}/${episode.id}';
+              if (replaceRoute) {
+                context.pushReplacement(path);
+              } else {
+                context.push(path);
+              }
+            },
+      child: Center(
+        child: Text(
+          '${episode.number}',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: selected
+                ? Colors.white
+                : Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _WorkGrid extends ConsumerWidget {
+  const _WorkGrid({required this.works});
+
+  final List<Work> works;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final compact = ref.watch(
+      libraryProvider.select((library) => library.compactPosters),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final count = compact
+            ? (constraints.maxWidth / 86).floor().clamp(3, 8)
+            : constraints.maxWidth > 900
+            ? 5
+            : constraints.maxWidth > 560
+            ? 4
+            : constraints.maxWidth >= 340
+            ? 3
+            : 2;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: works.length,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: count,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 18,
+            mainAxisExtent:
+                (constraints.maxWidth - (count - 1) * 12) / count * 1.5 +
+                64 * MediaQuery.textScalerOf(context).scale(1),
+          ),
+          itemBuilder: (context, index) => PosterCard(work: works[index]),
+        );
+      },
+    );
+  }
+}
+
+class _WorkRow extends StatelessWidget {
+  const _WorkRow({required this.works});
+
+  final List<Work> works;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth > 650
+          ? 158.0
+          : (constraints.maxWidth - 24) / 3;
+      return SizedBox(
+        height: width * 1.5 + 64 * MediaQuery.textScalerOf(context).scale(1),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: works.length,
+          separatorBuilder: (_, index) => const SizedBox(width: 12),
+          itemBuilder: (context, index) => SizedBox(
+            width: width,
+            child: PosterCard(work: works[index]),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class PosterCard extends StatelessWidget {
+  const PosterCard({super.key, required this.work});
+
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: work.title,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => context.push('/detail/${work.id}', extra: work),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: HeroMode(
+                enabled: !MediaQuery.disableAnimationsOf(context),
+                child: Hero(
+                  tag: 'poster-${work.id}',
+                  child: PosterArtwork(work: work),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              work.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+                height: 1.24,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              work.genres.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 11,
+                height: 1.23,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PosterArtwork extends StatelessWidget {
+  const PosterArtwork({
+    super.key,
+    required this.work,
+    this.height = double.infinity,
+    this.showMetadata = true,
+  });
+
+  final Work work;
+  final double height;
+  final bool showMetadata;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(12),
+    child: SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _WorkImage(work: work, asset: work.posterAsset),
+          if (showMetadata) ...[
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.5, 1],
+                  colors: [Colors.transparent, Color(0xC008080D)],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 9,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 12,
+                    color: Colors.white70,
+                  ),
+                  const SizedBox(width: 3),
+                  Expanded(
+                    child: Text(
+                      _workEpisodeLabel(work),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _WorkImage extends StatelessWidget {
+  const _WorkImage({
+    required this.work,
+    this.asset,
+    this.alignment = Alignment.center,
+  });
+
+  final Work work;
+  final String? asset;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [for (final color in work.posterColors) Color(color)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+    );
+    final imageUrl = work.posterUrl;
+    if (asset != null) {
+      return Image.asset(
+        asset!,
+        fit: BoxFit.cover,
+        alignment: alignment,
+        excludeFromSemantics: true,
+        errorBuilder: (_, error, stackTrace) => fallback,
+      );
+    }
+    if (imageUrl != null && imageUrl.isNotEmpty) {
+      return Image.network(
+        imageUrl,
+        fit: BoxFit.cover,
+        alignment: alignment,
+        excludeFromSemantics: true,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  fallback,
+                  Center(
+                    child: SizedBox(
+                      width: 19,
+                      height: 19,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        value: progress.expectedTotalBytes == null
+                            ? null
+                            : progress.cumulativeBytesLoaded /
+                                  progress.expectedTotalBytes!,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+        errorBuilder: (_, error, stackTrace) => fallback,
+      );
+    }
+    return fallback;
+  }
+}
+
+String _workEpisodeLabel(Work work) {
+  final total = work.episodeCount;
+  if (work.isRemote &&
+      work.totalEpisodeCount != null &&
+      work.episodes.length < total) {
+    return '共 $total 集';
+  }
+  return '全 $total 集';
+}
+
+class _PageBack extends StatelessWidget {
+  const _PageBack({this.fallback = '/'});
+
+  final String fallback;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      onPressed: () => context.canPop() ? context.pop() : context.go(fallback),
+      icon: const Icon(Icons.arrow_back_rounded),
+      label: const Text('返回'),
+    ),
+  );
+}
+
+class ReeloPage extends StatelessWidget {
+  const ReeloPage({
+    super.key,
+    this.title,
+    this.bottomPadding = 124,
+    this.physics,
+    this.controller,
+    required this.child,
+  });
 
   final String? title;
+  final double bottomPadding;
+  final ScrollPhysics? physics;
+  final ScrollController? controller;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      physics: physics,
+      controller: controller,
+      padding: EdgeInsets.fromLTRB(
+        MediaQuery.sizeOf(context).width < 600 ? 20 : 32,
+        16,
+        MediaQuery.sizeOf(context).width < 600 ? 20 : 32,
+        bottomPadding,
+      ),
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1000),
-          child: SizedBox(
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (title != null) ...[
-                  Text(
-                    title!,
-                    style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                ],
-                child,
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (title != null) ...[
+                Text(title!, style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 20),
               ],
-            ),
+              child,
+            ],
           ),
         ),
       ),
@@ -200,43 +2158,171 @@ class _Page extends StatelessWidget {
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({
+class ReeloLoading extends StatelessWidget {
+  const ReeloLoading({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(40),
+      child: CircularProgressIndicator(),
+    ),
+  );
+}
+
+class _CatalogLoadFailure extends StatelessWidget {
+  const _CatalogLoadFailure({
+    this.description = '读取内容失败，请检查网络后重试。',
+    this.onRetry,
+  });
+
+  final String description;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => ReeloEmptyState(
+    icon: Icons.error_outline_rounded,
+    title: '内容加载失败',
+    description: description,
+    action: onRetry == null ? null : '重试',
+    onAction: onRetry,
+  );
+}
+
+void _showStorageFailure(BuildContext context) {
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(const SnackBar(content: Text('本地数据保存失败，请检查设备存储后重试。')));
+}
+
+class ReeloEmptyState extends StatelessWidget {
+  const ReeloEmptyState({
+    super.key,
     required this.icon,
     required this.title,
     required this.description,
+    this.action,
+    this.onAction,
   });
 
   final IconData icon;
   final String title;
   final String description;
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      decoration: BoxDecoration(
-        color: reeloSurface.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, size: 36, color: const Color(0xFFAD9AA7)),
-          const SizedBox(height: 20),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium,
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 24),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Column(
+      children: [
+        Icon(icon, size: 38, color: const Color(0xFFAD9AA7)),
+        const SizedBox(height: 18),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          description,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            height: 1.7,
           ),
-          const SizedBox(height: 12),
-          Text(
-            description,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFFA8A9B8), height: 1.7),
-          ),
+        ),
+        if (action != null && onAction != null) ...[
+          const SizedBox(height: 18),
+          OutlinedButton(onPressed: onAction, child: Text(action!)),
         ],
+      ],
+    ),
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, this.action, this.onAction});
+
+  final String title;
+  final String? action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Text(title, style: Theme.of(context).textTheme.headlineSmall),
       ),
-    );
-  }
+      if (action != null) const SizedBox(width: 8),
+      if (action == null)
+        const SizedBox.shrink()
+      else if (onAction == null)
+        Text(
+          action!,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 12,
+          ),
+        )
+      else
+        TextButton(
+          onPressed: onAction,
+          style: TextButton.styleFrom(
+            padding: EdgeInsets.zero,
+            minimumSize: const Size(48, 40),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(action!, style: const TextStyle(fontSize: 12)),
+              const Icon(Icons.chevron_right_rounded, size: 17),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
+class _SkeletonBlock extends StatelessWidget {
+  const _SkeletonBlock();
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.045)),
+    ),
+    child: const SizedBox.expand(),
+  );
+}
+
+class _CatalogSkeleton extends StatelessWidget {
+  const _CatalogSkeleton({required this.showHero});
+
+  final bool showHero;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (showHero) ...[
+        const SizedBox(height: 18),
+        const SizedBox(height: 260, child: _SkeletonBlock()),
+      ] else ...[
+        const SizedBox(height: 20),
+        const SizedBox(height: 220, child: _SkeletonBlock()),
+        const SizedBox(height: 24),
+        const SizedBox(height: 24, width: 140, child: _SkeletonBlock()),
+        const SizedBox(height: 12),
+        const SizedBox(height: 76, child: _SkeletonBlock()),
+      ],
+    ],
+  );
 }

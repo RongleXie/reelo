@@ -1,0 +1,407 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import '../core/cancellation_token.dart';
+import '../domain/models.dart';
+
+enum PlayerStatus {
+  idle,
+  preparing,
+  ready,
+  playing,
+  paused,
+  completed,
+  error,
+  disposed,
+}
+
+class PlaybackEvent {
+  const PlaybackEvent({
+    required this.status,
+    required this.position,
+    required this.duration,
+    this.message,
+  });
+
+  final PlayerStatus status;
+  final Duration position;
+  final Duration duration;
+  final String? message;
+}
+
+abstract interface class PlayerSession {
+  Stream<PlaybackEvent> get events;
+  PlaybackEvent get currentEvent;
+  Duration get duration;
+  Duration get position;
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> setSpeed(double speed);
+  Future<void> dispose();
+}
+
+const playbackSpeeds = <double>[0.75, 1, 1.25, 1.5, 1.75, 2];
+
+abstract interface class PlayerBackend {
+  Future<PlayerSession> open(
+    MediaAsset asset, {
+    CancellationToken? cancellation,
+  });
+}
+
+class HybridPlayerBackend implements PlayerBackend {
+  HybridPlayerBackend({PlayerBackend? fallback})
+    : _fallback = fallback ?? FakePlayerBackend();
+
+  final PlayerBackend _fallback;
+
+  @override
+  Future<PlayerSession> open(
+    MediaAsset asset, {
+    CancellationToken? cancellation,
+  }) async {
+    try {
+      return await OhosPlayerBackend().open(asset, cancellation: cancellation);
+    } on MissingPluginException {
+      if (asset.isRemote || cancellation?.isCancelled == true) rethrow;
+      return _fallback.open(asset, cancellation: cancellation);
+    } on UnsupportedError {
+      if (asset.isRemote || cancellation?.isCancelled == true) rethrow;
+      return _fallback.open(asset, cancellation: cancellation);
+    }
+  }
+}
+
+class OhosPlayerBackend implements PlayerBackend {
+  OhosPlayerBackend({
+    MethodChannel? methodChannel,
+    EventChannel Function(int playerId)? eventChannelFactory,
+  }) : _methodChannel = methodChannel ?? const MethodChannel('reelo.player'),
+       _eventChannelFactory =
+           eventChannelFactory ??
+           ((playerId) => EventChannel('reelo.player/events/$playerId'));
+
+  final MethodChannel _methodChannel;
+  final EventChannel Function(int playerId) _eventChannelFactory;
+
+  @override
+  Future<PlayerSession> open(
+    MediaAsset asset, {
+    CancellationToken? cancellation,
+  }) async {
+    if (cancellation?.isCancelled == true) {
+      throw const OperationCancelledException();
+    }
+    int? playerId;
+    OhosPlayerSession? session;
+    try {
+      final created = await _methodChannel.invokeMapMethod<String, dynamic>(
+        'create',
+      );
+      final rawPlayerId = created?['playerId'];
+      if (rawPlayerId is int && rawPlayerId > 0) playerId = rawPlayerId;
+      final rawTextureId = created?['textureId'];
+      if (playerId == null || rawTextureId is! int || rawTextureId < 0) {
+        throw PlatformException(
+          code: 'invalid_player_session',
+          message: 'OHOS player did not return valid player and texture IDs',
+        );
+      }
+      if (cancellation?.isCancelled == true) {
+        throw const OperationCancelledException();
+      }
+      session = OhosPlayerSession(
+        channel: _methodChannel,
+        eventChannel: _eventChannelFactory(playerId),
+        playerId: playerId,
+        textureId: rawTextureId,
+      );
+      await waitForOperation(
+        session.open(
+          asset.path,
+          isRemote: asset.isRemote,
+          headers: asset.headers,
+        ),
+        cancellation,
+      );
+      if (cancellation?.isCancelled == true) {
+        throw const OperationCancelledException();
+      }
+      return session;
+    } catch (_) {
+      try {
+        if (session != null) {
+          await session.dispose();
+        } else if (playerId != null) {
+          await _methodChannel.invokeMethod<void>('dispose', {
+            'playerId': playerId,
+          });
+        }
+      } on PlatformException {
+        // Preserve the original open failure.
+      } on MissingPluginException {
+        // The engine detached before cleanup.
+      }
+      rethrow;
+    }
+  }
+}
+
+class OhosPlayerSession implements PlayerSession {
+  OhosPlayerSession({
+    required MethodChannel channel,
+    required EventChannel eventChannel,
+    required this.playerId,
+    required this.textureId,
+  }) : _channel = channel {
+    _eventSubscription = eventChannel.receiveBroadcastStream().listen(
+      _onNativeEvent,
+      onError: (Object error) {
+        _emit(PlayerStatus.error, message: error.toString());
+      },
+    );
+  }
+
+  final MethodChannel _channel;
+  final int playerId;
+  final int textureId;
+  final StreamController<PlaybackEvent> _events =
+      StreamController<PlaybackEvent>.broadcast();
+  late final StreamSubscription<dynamic> _eventSubscription;
+  Duration _duration = Duration.zero;
+  Duration _position = Duration.zero;
+  PlayerStatus _status = PlayerStatus.preparing;
+  bool _disposed = false;
+
+  @override
+  Stream<PlaybackEvent> get events => _events.stream;
+
+  @override
+  Duration get duration => _duration;
+
+  @override
+  PlaybackEvent get currentEvent =>
+      PlaybackEvent(status: _status, position: _position, duration: _duration);
+
+  @override
+  Duration get position => _position;
+
+  Future<void> open(
+    String source, {
+    required bool isRemote,
+    required Map<String, String> headers,
+  }) async {
+    await _channel.invokeMethod<void>('open', {
+      'playerId': playerId,
+      'source': source,
+      'isRemote': isRemote,
+      'headers': headers,
+    });
+  }
+
+  @override
+  Future<void> play() => _invoke('play');
+
+  @override
+  Future<void> pause() => _invoke('pause');
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (_disposed) return;
+    final requestedMs = position.inMilliseconds;
+    final maxMs = _duration.inMilliseconds;
+    final safeMs = maxMs <= 0
+        ? (requestedMs < 0 ? 0 : requestedMs)
+        : requestedMs.clamp(0, maxMs).toInt();
+    await _channel.invokeMethod<void>('seek', {
+      'playerId': playerId,
+      'positionMs': safeMs,
+    });
+    if (_disposed) return;
+    _position = Duration(milliseconds: safeMs);
+    _emit(_status);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    if (_disposed) return;
+    if (!playbackSpeeds.contains(speed)) throw ArgumentError.value(speed);
+    await _channel.invokeMethod<void>('setSpeed', {
+      'playerId': playerId,
+      'speed': speed,
+    });
+  }
+
+  Future<void> _invoke(String method) async {
+    if (_disposed) return;
+    await _channel.invokeMethod<void>(method, {'playerId': playerId});
+  }
+
+  void _onNativeEvent(dynamic value) {
+    if (_disposed || value is! Map) return;
+    final rawStatus = value['status'];
+    if (rawStatus is String) {
+      for (final status in PlayerStatus.values) {
+        if (status.name == rawStatus) {
+          _status = status;
+          break;
+        }
+      }
+    }
+    final positionMs = value['positionMs'];
+    if (positionMs is num) {
+      _position = Duration(milliseconds: positionMs.toInt());
+    }
+    final durationMs = value['durationMs'];
+    if (durationMs is num && durationMs > 0) {
+      _duration = Duration(milliseconds: durationMs.toInt());
+    }
+    final message = value['message'];
+    _emit(_status, message: message is String ? message : null);
+  }
+
+  void _emit(PlayerStatus status, {String? message}) {
+    _status = status;
+    if (!_events.isClosed) {
+      _events.add(
+        PlaybackEvent(
+          status: status,
+          position: _position,
+          duration: _duration,
+          message: message,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    try {
+      // Start detaching the event channel before ArkTS removes its handler.
+      // A delayed unsubscribe acknowledgement must not hold the texture.
+      await Future.wait<void>([
+        _eventSubscription.cancel(),
+        _channel.invokeMethod<void>('dispose', {'playerId': playerId}),
+      ]);
+    } finally {
+      _emit(PlayerStatus.disposed);
+      await _events.close();
+    }
+  }
+}
+
+class FakePlayerBackend implements PlayerBackend {
+  @override
+  Future<PlayerSession> open(
+    MediaAsset asset, {
+    CancellationToken? cancellation,
+  }) async {
+    if (cancellation?.isCancelled == true) {
+      throw const OperationCancelledException();
+    }
+    return FakePlayerSession(
+      duration: asset.duration,
+      label: asset.displayName,
+    );
+  }
+}
+
+class FakePlayerSession implements PlayerSession {
+  FakePlayerSession({required Duration duration, required this.label})
+    : _duration = duration {
+    _emit(PlayerStatus.ready);
+  }
+
+  final Duration _duration;
+  final String label;
+  final StreamController<PlaybackEvent> _events =
+      StreamController<PlaybackEvent>.broadcast();
+  Timer? _timer;
+  double _speed = 1;
+  Duration _position = Duration.zero;
+  PlayerStatus _status = PlayerStatus.ready;
+  bool _disposed = false;
+
+  @override
+  Stream<PlaybackEvent> get events => _events.stream;
+
+  @override
+  Duration get duration => _duration;
+
+  @override
+  PlaybackEvent get currentEvent =>
+      PlaybackEvent(status: _status, position: _position, duration: _duration);
+
+  @override
+  Duration get position => _position;
+
+  @override
+  Future<void> play() async {
+    if (_disposed) return;
+    _status = PlayerStatus.playing;
+    _emit(_status);
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_status != PlayerStatus.playing) return;
+      final next = _position + Duration(milliseconds: (1000 * _speed).round());
+      if (next >= _duration) {
+        _position = _duration;
+        _status = PlayerStatus.completed;
+        _timer?.cancel();
+        _timer = null;
+      } else {
+        _position = next;
+      }
+      _emit(_status);
+    });
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_disposed) return;
+    _status = PlayerStatus.paused;
+    _timer?.cancel();
+    _timer = null;
+    _emit(_status);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (_disposed) return;
+    _position = position < Duration.zero
+        ? Duration.zero
+        : position > _duration
+        ? _duration
+        : position;
+    _emit(_status);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    if (_disposed) return;
+    if (!playbackSpeeds.contains(speed)) throw ArgumentError.value(speed);
+    _speed = speed;
+  }
+
+  void _emit(PlayerStatus status) {
+    if (!_events.isClosed) {
+      _events.add(
+        PlaybackEvent(status: status, position: _position, duration: _duration),
+      );
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _timer?.cancel();
+    _timer = null;
+    _status = PlayerStatus.disposed;
+    _emit(_status);
+    await _events.close();
+  }
+}

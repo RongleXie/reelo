@@ -1,6 +1,7 @@
 /node_modules
 /oh_modules
 /local.properties
+/.sign/
 /.idea
 **/build
 /.hvigor

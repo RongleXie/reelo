@@ -1,0 +1,156 @@
+class Episode {
+  const Episode({
+    required this.id,
+    required this.workId,
+    required this.number,
+    required this.title,
+    required this.duration,
+    required this.assetId,
+  });
+
+  final String id;
+  final String workId;
+  final int number;
+  final String title;
+  final Duration duration;
+  final String assetId;
+}
+
+class Work {
+  const Work({
+    required this.id,
+    required this.title,
+    required this.tagline,
+    required this.description,
+    required this.genres,
+    required this.episodes,
+    required this.posterColors,
+    required this.accentColor,
+    required this.badge,
+    this.posterAsset,
+    this.featureAsset,
+    this.wideAsset,
+    this.posterUrl,
+    this.totalEpisodeCount,
+    this.sourceName = '演示',
+    this.isRemote = false,
+  });
+
+  final String id;
+  final String title;
+  final String tagline;
+  final String description;
+  final List<String> genres;
+  final List<Episode> episodes;
+  final List<int> posterColors;
+  final int accentColor;
+  final String badge;
+  final String? posterAsset;
+  final String? featureAsset;
+  final String? wideAsset;
+  final String? posterUrl;
+  final int? totalEpisodeCount;
+  final String sourceName;
+  final bool isRemote;
+
+  int get episodeCount => totalEpisodeCount ?? episodes.length;
+}
+
+class MediaAsset {
+  const MediaAsset({
+    required this.id,
+    required this.workId,
+    required this.episodeId,
+    required this.displayName,
+    required this.path,
+    required this.mimeType,
+    required this.duration,
+    required this.redistributable,
+    this.isRemote = false,
+    this.headers = const {},
+  });
+
+  final String id;
+  final String workId;
+  final String episodeId;
+  final String displayName;
+  final String path;
+  final String mimeType;
+  final Duration duration;
+  final bool redistributable;
+  final bool isRemote;
+  final Map<String, String> headers;
+}
+
+class WatchProgress {
+  const WatchProgress({
+    required this.workId,
+    required this.episodeId,
+    required this.position,
+    required this.duration,
+    required this.updatedAt,
+  });
+
+  final String workId;
+  final String episodeId;
+  final Duration position;
+  final Duration duration;
+  final DateTime updatedAt;
+
+  double get fraction {
+    if (duration.inMilliseconds <= 0) return 0;
+    return (position.inMilliseconds / duration.inMilliseconds).clamp(0, 1);
+  }
+}
+
+class LibrarySnapshot {
+  const LibrarySnapshot({
+    this.favoriteWorkIds = const <String>{},
+    this.progressByWorkId = const <String, WatchProgress>{},
+    this.searchHistory = const [],
+    this.autoPlay = true,
+    this.playbackSpeed = 1,
+    this.compactPosters = false,
+    this.lightTheme = false,
+  });
+
+  final List<String> searchHistory;
+  final bool autoPlay;
+  final double playbackSpeed;
+  final bool compactPosters;
+  final bool lightTheme;
+  final Set<String> favoriteWorkIds;
+  final Map<String, WatchProgress> progressByWorkId;
+
+  bool isFavorite(String workId) => favoriteWorkIds.contains(workId);
+
+  List<WatchProgress> get recentProgress {
+    final items = progressByWorkId.values.toList()
+      ..sort((left, right) => right.updatedAt.compareTo(left.updatedAt));
+    return List.unmodifiable(items);
+  }
+
+  LibrarySnapshot copyWith({
+    List<String>? searchHistory,
+    bool? autoPlay,
+    double? playbackSpeed,
+    bool? compactPosters,
+    bool? lightTheme,
+    Set<String>? favoriteWorkIds,
+    Map<String, WatchProgress>? progressByWorkId,
+  }) {
+    return LibrarySnapshot(
+      searchHistory: List.unmodifiable(searchHistory ?? this.searchHistory),
+      autoPlay: autoPlay ?? this.autoPlay,
+      playbackSpeed: playbackSpeed ?? this.playbackSpeed,
+      compactPosters: compactPosters ?? this.compactPosters,
+      lightTheme: lightTheme ?? this.lightTheme,
+      favoriteWorkIds: Set.unmodifiable(
+        favoriteWorkIds ?? this.favoriteWorkIds,
+      ),
+      progressByWorkId: Map.unmodifiable(
+        progressByWorkId ?? this.progressByWorkId,
+      ),
+    );
+  }
+}

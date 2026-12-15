@@ -1,0 +1,744 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/data/library_repository.dart';
+import 'package:reelo/data/library_transfer.dart';
+import 'package:reelo/data/local_state_store.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/features/library_transfer.dart';
+
+class _MemoryStore extends LocalStateStore {
+  Map<String, dynamic>? data;
+  bool fail = false;
+  bool failRead = false;
+  int writes = 0;
+  Completer<void>? pendingRead;
+  Completer<void>? pendingWrite;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    await pendingRead?.future;
+    if (failRead) throw StateError('read failed');
+    return data;
+  }
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async {
+    writes++;
+    await pendingWrite?.future;
+    if (fail) throw StateError('storage unavailable');
+    data = value;
+  }
+}
+
+const _id = 'hg:7712756416481610777';
+late String _transferChannel;
+
+LibrarySnapshot _snapshot(int day, String token, String favorite) =>
+    LibrarySnapshot(
+      favoriteWorkIds: {favorite},
+      searchHistory: ['private terms'],
+      autoPlay: false,
+      lightTheme: true,
+      playbackSpeed: 1.5,
+      progressByWorkId: {
+        _id: WatchProgress(
+          workId: _id,
+          episodeId: '$_id:v1_$token',
+          position: Duration(seconds: day),
+          duration: const Duration(minutes: 2),
+          updatedAt: DateTime.utc(2024, 1, day),
+        ),
+      },
+    );
+
+ProviderContainer _container(_MemoryStore store) => ProviderContainer(
+  overrides: [
+    libraryProvider.overrideWith(() => LibraryController(store: store)),
+  ],
+);
+
+List<String> _captureClipboardWrites() {
+  final copies = <String>[];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'Clipboard.setData') {
+      copies.add((call.arguments as Map)['text'] as String);
+    }
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return copies;
+}
+
+Future<void> _openTransferDialog(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MaterialApp(home: Scaffold(body: LibraryTransferTile())),
+    ),
+  );
+  await tester.tap(find.text('手动同步片库'));
+  await tester.pump();
+  if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+    await tester.pumpAndSettle();
+  }
+}
+
+Future<void> _openNativeTransferDialog(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+    call,
+  ) async {
+    if (call.method == 'create') {
+      final args = call.arguments as Map<Object?, Object?>;
+      expect(args['viewType'], 'reelo.secure_paste_button');
+      _transferChannel = 'reelo.transfer/${args['id']}';
+      return 1;
+    }
+    return null;
+  });
+  addTearDown(
+    () =>
+        messenger.setMockMethodCallHandler(SystemChannels.platform_views, null),
+  );
+  await _openTransferDialog(tester, container);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _emitNativePaste(
+  String method,
+  Object arguments, {
+  String? channel,
+}) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  await messenger.handlePlatformMessage(
+    channel ?? _transferChannel,
+    const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments)),
+    null,
+  );
+}
+
+Future<void> _tapNativePasteButton(WidgetTester tester) async {
+  await tester.tap(find.byType(OhosView));
+  await tester.pump();
+  await _emitNativePaste('pasteRequested', 1);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final older = _snapshot(1, 'oldoldold', 'summer-letter');
+  final newer = _snapshot(2, 'newnewnew', _id);
+  final code = LibraryTransfer.encode(newer);
+  final transfer = LibraryTransfer.decode(code);
+
+  test(
+    'both directions merge favorites, use newer progress and keep local preferences',
+    () {
+      final first = transfer.mergeInto(
+        older.copyWith(
+          lightTheme: false,
+          searchHistory: ['本地'],
+          playbackSpeed: 1.25,
+        ),
+      );
+      final other = LibraryTransfer.decode(
+        LibraryTransfer.encode(older),
+      ).mergeInto(newer);
+      expect(first.favoriteWorkIds, {'summer-letter', _id});
+      expect(other.favoriteWorkIds, first.favoriteWorkIds);
+      expect(first.progressByWorkId[_id]?.episodeId, '$_id:v1_newnewnew');
+      expect(other.progressByWorkId[_id]?.episodeId, '$_id:v1_newnewnew');
+      expect(first.playbackSpeed, 1.25);
+      expect(first.searchHistory, ['本地']);
+      expect(first.lightTheme, isFalse);
+      expect(
+        utf8.decode(base64Url.decode(code.split('.').last)),
+        isNot(contains('private terms')),
+      );
+    },
+  );
+
+  test(
+    'unknown versions, invalid dates, unrelated episodes and addresses fail validation',
+    () {
+      for (final malformed in [
+        'Reelo2.a',
+        'Reelo1.@',
+        'Reelo1.A',
+        'bad',
+        'x' * (LibraryTransfer.maxLength + 1),
+      ]) {
+        expect(() => LibraryTransfer.decode(malformed), throwsFormatException);
+      }
+      for (final payload in [
+        [
+          ['https://example.com/media'],
+          [],
+        ],
+        [
+          ['summer-letter', 'summer-letter'],
+          [],
+        ],
+        [
+          [],
+          [
+            ['summer-letter', 'rain-echo-01', 0, 10, 10],
+          ],
+        ],
+        [
+          [],
+          [
+            [_id, '$_id:v1_abcdefgh', 15, 10, 10],
+          ],
+        ],
+        [
+          [],
+          [
+            [_id, '$_id:v1_abcdefgh', 5, 10, -1],
+          ],
+        ],
+        [
+          [],
+          [
+            [
+              _id,
+              '$_id:v1_abcdefgh',
+              5,
+              10,
+              DateTime.utc(2099).microsecondsSinceEpoch,
+            ],
+          ],
+        ],
+        [
+          [],
+          [
+            [_id, 'https://example.com/media', 5, 10, 10],
+          ],
+        ],
+      ]) {
+        final invalid =
+            'Reelo1.${base64Url.encode(utf8.encode(jsonEncode(payload)))}';
+        expect(() => LibraryTransfer.decode(invalid), throwsFormatException);
+      }
+    },
+  );
+
+  test(
+    'queued local changes survive import, write failure rolls back and retry persists',
+    () async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      final controller = container.read(libraryProvider.notifier);
+      await controller.toggleFavorite('rain-echo');
+      store.fail = true;
+      await expectLater(controller.mergeTransfer(transfer), throwsStateError);
+      expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
+      store.fail = false;
+      await Future.wait([
+        controller.rememberSearch('本机'),
+        controller.mergeTransfer(transfer),
+      ]);
+      final copy = _container(store);
+      addTearDown(copy.dispose);
+      await copy.read(libraryProvider.notifier).ensureReady();
+      final result = copy.read(libraryProvider);
+      expect(result.favoriteWorkIds, {'rain-echo', _id});
+      expect(result.searchHistory, ['本机']);
+      expect(
+        result.progressByWorkId[_id]?.position,
+        const Duration(seconds: 2),
+      );
+    },
+  );
+
+  test(
+    'restart keeps newest progress across time zones and skips invalid rows',
+    () async {
+      final recent = {
+        'workId': _id,
+        'episodeId': '$_id:v1_newnewnew',
+        'positionMs': 61000,
+        'durationMs': 0,
+        'updatedAt': '2025-01-01T00:00:01.123456Z',
+      };
+      final store = _MemoryStore()
+        ..data = {
+          'schemaVersion': 1,
+          'favoriteWorkIds': ['summer-letter', _id],
+          'progress': [
+            recent,
+            {
+              ...recent,
+              'positionMs': 1200,
+              'updatedAt': '2025-01-01T08:00:01+08:00',
+            },
+            {
+              ...recent,
+              'workId': 'summer-letter',
+              'episodeId': 'summer-letter-02',
+              'positionMs': 12000,
+              'updatedAt': '2024-11-02T14:30:00',
+            },
+            {
+              ...recent,
+              'workId': 'rain-echo',
+              'episodeId': 'rain-echo-01',
+              'positionMs': double.infinity,
+            },
+            {...recent, 'workId': 'city-blueprint', 'durationMs': 1e100},
+          ],
+        };
+      final container = _container(store);
+      addTearDown(container.dispose);
+      final controller = container.read(libraryProvider.notifier);
+      await controller.ensureReady();
+      final library = container.read(libraryProvider);
+      expect(
+        library.progressByWorkId.keys,
+        unorderedEquals([_id, 'summer-letter']),
+      );
+      expect(library.progressByWorkId[_id]?.position.inSeconds, 61);
+      await controller.rememberSearch('本地');
+      final rows = store.data!['progress'] as List;
+      expect(
+        rows.last['updatedAt'],
+        DateTime(2024, 11, 2, 14, 30).toUtc().toIso8601String(),
+      );
+      final imported = LibraryTransfer.decode(LibraryTransfer.encode(library));
+      expect(
+        imported.progress[_id]?.updatedAt,
+        DateTime.parse('2025-01-01T00:00:01.123456Z'),
+      );
+    },
+  );
+
+  test(
+    'reimporting identical or older progress skips storage entirely',
+    () async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      final controller = container.read(libraryProvider.notifier);
+      await controller.mergeTransfer(transfer);
+      final before = container.read(libraryProvider);
+      store.fail = true;
+      await controller.mergeTransfer(transfer);
+      await controller.mergeTransfer(
+        LibraryTransfer.decode(
+          LibraryTransfer.encode(older.copyWith(favoriteWorkIds: {_id})),
+        ),
+      );
+      expect(container.read(libraryProvider), same(before));
+    },
+  );
+
+  testWidgets('copy waits for rollback and excludes unsaved favorites', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    final controller = container.read(libraryProvider.notifier);
+    await controller.toggleFavorite('summer-letter');
+    final copies = _captureClipboardWrites();
+    await _openTransferDialog(tester, container);
+    store.pendingWrite = Completer<void>();
+    store.fail = true;
+    final failure = expectLater(
+      controller.toggleFavorite(_id),
+      throwsStateError,
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(libraryProvider).isFavorite(_id), isTrue);
+    await tester.tap(find.text('复制本机同步码'));
+    await tester.pump();
+    final prematureCopies = copies.length;
+    store.pendingWrite!.complete();
+    await tester.pumpAndSettle();
+    await failure;
+    expect(prematureCopies, 0);
+    expect(LibraryTransfer.decode(copies.single).favorites, {'summer-letter'});
+  });
+
+  testWidgets('closing during a pending copy cancels the clipboard write', (
+    tester,
+  ) async {
+    final store = _MemoryStore()..pendingWrite = Completer<void>();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    final copies = _captureClipboardWrites();
+    final write = container.read(libraryProvider.notifier).toggleFavorite(_id);
+    await _openTransferDialog(tester, container);
+    await tester.tap(find.text('复制本机同步码'));
+    await tester.pump();
+    await tester.tap(find.text('取消'));
+    store.pendingWrite!.complete();
+    await tester.pumpAndSettle();
+    await write;
+    expect(copies, isEmpty);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('a stalled copy can be retried after all queued changes settle', (
+    tester,
+  ) async {
+    final store = _MemoryStore()..pendingWrite = Completer<void>();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    final copies = _captureClipboardWrites();
+    final controller = container.read(libraryProvider.notifier);
+    final writes = Future.wait([
+      controller.toggleFavorite('summer-letter'),
+      controller.toggleFavorite(_id),
+    ]);
+    await _openTransferDialog(tester, container);
+    await tester.tap(find.text('复制本机同步码'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('片库仍在保存，请稍后重试'), findsOneWidget);
+    store.pendingWrite!.complete();
+    await tester.pumpAndSettle();
+    await writes;
+    expect(copies, isEmpty);
+    await tester.tap(find.text('复制本机同步码'));
+    await tester.pumpAndSettle();
+    expect(LibraryTransfer.decode(copies.single).favorites, {
+      'summer-letter',
+      _id,
+    });
+  });
+
+  testWidgets('retrying sync recovers the library and clears the read error', (
+    tester,
+  ) async {
+    final store = _MemoryStore()..failRead = true;
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await expectLater(
+      container.read(libraryHydrationProvider.future),
+      throwsStateError,
+    );
+    await _openTransferDialog(tester, container);
+    expect(find.text('片库读取失败，请重试'), findsOneWidget);
+    store.failRead = false;
+    store.data = {
+      'schemaVersion': 1,
+      'favoriteWorkIds': [_id],
+    };
+    await tester.tap(find.text('手动同步片库'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('本机有 1 部收藏'), findsOneWidget);
+    expect(await container.read(libraryHydrationProvider.future), isFalse);
+  });
+
+  testWidgets('a slow read opens only one dialog after repeated taps', (
+    tester,
+  ) async {
+    final store = _MemoryStore()..pendingRead = Completer<void>();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await _openTransferDialog(tester, container);
+    await tester.tap(find.text('手动同步片库'));
+    store.pendingRead!.complete();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  for (final fail in [true, false]) {
+    testWidgets(
+      'closing a slow merge keeps the next route and reports its result (fail=$fail)',
+      (tester) async {
+        final store = _MemoryStore()
+          ..pendingWrite = Completer<void>()
+          ..fail = fail;
+        final container = _container(store);
+        addTearDown(container.dispose);
+        await _openTransferDialog(tester, container);
+        await tester.enterText(find.byType(TextField), code);
+        await tester.tap(find.text('预览合并'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('合并片库'));
+        await tester.tap(find.text('合并片库'));
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.textContaining('新增 0 部收藏'), findsNothing);
+        if (fail) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('手动同步片库'));
+          await tester.pumpAndSettle();
+          expect(find.byType(TextField), findsOneWidget);
+        } else {
+          await tester.tap(find.text('关闭'));
+        }
+        store.pendingWrite!.complete();
+        await tester.pumpAndSettle();
+        expect(store.writes, 1);
+        expect(find.textContaining(fail ? '保存失败' : '片库已合并'), findsOneWidget);
+        expect(container.read(libraryProvider).isFavorite(_id), !fail);
+        expect(find.byType(AlertDialog), fail ? findsOneWidget : findsNothing);
+      },
+    );
+  }
+
+  testWidgets('failed import keeps the preview for a single successful retry', (
+    tester,
+  ) async {
+    final store = _MemoryStore()..fail = true;
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await _openTransferDialog(tester, container);
+    await tester.enterText(find.byType(TextField), code);
+    await tester.tap(find.text('预览合并'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('合并片库'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('保存失败'), findsOneWidget);
+    expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+    expect(container.read(libraryProvider).favoriteWorkIds, isEmpty);
+    store.fail = false;
+    await tester.tap(find.text('合并片库'));
+    await tester.pumpAndSettle();
+    expect(find.text('片库已合并'), findsOneWidget);
+    expect(store.data!['favoriteWorkIds'], [_id]);
+  });
+
+  testWidgets('preview leaves state untouched until explicit confirmation', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await _openTransferDialog(tester, container);
+    await tester.enterText(find.byType(TextField), 'bad');
+    await tester.tap(find.text('预览合并'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('同步码无效'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), code);
+    await tester.tap(find.text('预览合并'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+    expect(store.data, isNull);
+    await tester.tap(find.text('合并片库'));
+    await tester.pumpAndSettle();
+    expect(find.text('片库已合并'), findsOneWidget);
+    expect(container.read(libraryProvider).isFavorite(_id), isTrue);
+  });
+
+  testWidgets('OHOS secure paste validates the code before preview', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final store = _MemoryStore();
+    final container = _container(store);
+    addTearDown(container.dispose);
+
+    await _openNativeTransferDialog(tester, container);
+    expect(find.byType(OhosView), findsOneWidget);
+    await _tapNativePasteButton(tester);
+    await _emitNativePaste('pasteCode', [1, code]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('确认合并'), findsOneWidget);
+    expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+    expect(find.text(code), findsNothing);
+    expect(store.data, isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets(
+    'cancelling the OHOS paste action leaves manual entry available',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final container = _container(_MemoryStore());
+      addTearDown(container.dispose);
+      await _openNativeTransferDialog(tester, container);
+      // System paste cancellation produces no native callback.
+      await tester.tap(find.byType(OhosView));
+      await tester.pumpAndSettle();
+
+      expect(find.text('确认合并'), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('同步码无效，请检查是否完整'), findsNothing);
+      expect(find.text('粘贴授权未通过，请手动输入同步码'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets('an authorized result is ignored after the user edits manually', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = _container(_MemoryStore());
+    addTearDown(container.dispose);
+
+    await _openNativeTransferDialog(tester, container);
+    await _tapNativePasteButton(tester);
+    await tester.enterText(find.byType(TextField), 'manual entry');
+    await _emitNativePaste('pasteCode', [1, code]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('确认合并'), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'manual entry',
+    );
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final error in {
+    'pasteDenied': '粘贴授权未通过',
+    'pasteEmpty': '剪贴板为空',
+    'pasteOversized': '同步码过长',
+    'pasteInvalid': '剪贴板内容不是有效同步码',
+    'pasteFailed': '读取剪贴板失败',
+  }.entries) {
+    testWidgets('${error.key} reports a safe paste error', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final container = _container(_MemoryStore());
+      addTearDown(container.dispose);
+      await _openNativeTransferDialog(tester, container);
+      await _tapNativePasteButton(tester);
+      await _emitNativePaste(error.key, 1);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining(error.value), findsOneWidget);
+      expect(find.text('确认合并'), findsNothing);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets('a stale native paste cannot replace a newer request', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = _container(_MemoryStore());
+    addTearDown(container.dispose);
+
+    await _openNativeTransferDialog(tester, container);
+    await _tapNativePasteButton(tester);
+    await _emitNativePaste('pasteRequested', 2);
+    await _emitNativePaste('pasteCode', [1, code]);
+    await tester.pumpAndSettle();
+    expect(find.text('确认合并'), findsNothing);
+    await _emitNativePaste('pasteCode', [2, code]);
+    await tester.pumpAndSettle();
+    expect(find.text('确认合并'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets(
+    'reopening ignores the previous view and rejects malformed codes',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      await _openNativeTransferDialog(tester, container);
+      await _tapNativePasteButton(tester);
+      final oldChannel = _transferChannel;
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pumpAndSettle();
+      expect(_transferChannel, isNot(oldChannel));
+      await _tapNativePasteButton(tester);
+      await _emitNativePaste('pasteCode', [1, code], channel: oldChannel);
+      await _emitNativePaste('pasteCode', [1, 'Reelo1.@']);
+      await _emitNativePaste('pasteCode', [1, code]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('同步码无效'), findsOneWidget);
+      expect(find.text('确认合并'), findsNothing);
+      expect(store.data, isNull);
+      debugDefaultTargetPlatformOverride = null;
+    },
+  );
+
+  testWidgets('other platforms read clipboard only when paste is requested', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = _container(_MemoryStore());
+    addTearDown(container.dispose);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call.method);
+      if (call.method == 'Clipboard.getData') return {'text': code};
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await _openTransferDialog(tester, container);
+    expect(calls, isNot(contains('Clipboard.getData')));
+    await tester.tap(find.text('粘贴同步码并预览'));
+    await tester.pumpAndSettle();
+
+    expect(
+      calls.where((method) => method == 'Clipboard.getData'),
+      hasLength(1),
+    );
+    expect(find.text('确认合并'), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('unrelated clipboard contents are never shown to the user', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final container = _container(_MemoryStore());
+    addTearDown(container.dispose);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        return {'text': 'private clipboard text'};
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await _openTransferDialog(tester, container);
+    await tester.tap(find.text('粘贴同步码并预览'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('同步码无效，请检查是否完整'), findsOneWidget);
+    expect(find.textContaining('private clipboard text'), findsNothing);
+    expect(find.text('确认合并'), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
+  });
+}

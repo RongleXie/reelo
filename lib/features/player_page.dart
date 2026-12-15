@@ -1,0 +1,1365 @@
+part of 'pages.dart';
+
+class PlayerPage extends ConsumerStatefulWidget {
+  const PlayerPage({
+    super.key,
+    required this.workId,
+    required this.episodeId,
+    this.fromStart = false,
+    this.fullscreen = false,
+    this.locked = false,
+  });
+
+  final String workId;
+  final String episodeId;
+  final bool fromStart;
+  final bool fullscreen;
+  final bool locked;
+
+  @override
+  ConsumerState<PlayerPage> createState() => _PlayerPageState();
+}
+
+class _PlayerPageState extends ConsumerState<PlayerPage>
+    with WidgetsBindingObserver {
+  PlayerSession? _session;
+  CancellationToken? _cancellation;
+  PreparableCatalog? _preloader;
+  StreamSubscription<PlaybackEvent>? _subscription;
+  Work? _work;
+  Episode? _episode;
+  PlaybackEvent? _event;
+  PlaybackEvent? _checkpoint;
+  Future<void> Function(PlaybackEvent)? _persist;
+  String? _error;
+  Timer? _watchdog;
+  Timer? _pauseDeadline;
+  Timer? _hideControls;
+  late bool _foreground;
+  // Leaving the foreground revokes even a play request still waiting on a seek.
+  Object? _playRequest;
+  bool _awaitingPlayback = false;
+  bool _switching = false;
+  bool _completed = false;
+  bool _panelOpen = false;
+  bool _locked = false;
+  bool _boosting = false;
+  Future<void>? _startingBoost;
+  Future<void>? _restoringSpeed;
+  Future<void>? _speedChange;
+  bool _controlsVisible = true;
+  final _unlockFocus = FocusNode(debugLabel: '解除锁定');
+  final _playbackFocus = FocusNode(debugLabel: '播放控制');
+  final _settingsFocus = FocusNode(debugLabel: '播放设置');
+  final _episodesFocus = FocusNode(debugLabel: '选集');
+  final _seekFocus = FocusNode(debugLabel: '进度');
+  final _autoPlayFocus = FocusNode(debugLabel: '自动连播');
+  final _speedFocus = FocusNode(debugLabel: '播放倍速');
+  final _episodeFocus = FocusNode(debugLabel: '当前集');
+  late bool _fullscreen;
+  late bool _fromStart;
+  int _generation = 0;
+  double? _seekPosition;
+  Duration _lastSavedPosition = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _fullscreen = widget.fullscreen;
+    _locked = _fullscreen && widget.locked;
+    _fromStart = widget.fromStart;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+    if (_fullscreen) _setSystemBars(true);
+    _open();
+  }
+
+  @override
+  void didUpdateWidget(PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.workId != widget.workId ||
+        oldWidget.episodeId != widget.episodeId ||
+        oldWidget.fromStart != widget.fromStart) {
+      _fromStart = widget.fromStart;
+      _open();
+    }
+  }
+
+  bool _current(int attempt) => mounted && attempt == _generation;
+
+  Future<void> _closeSession() async {
+    _cancellation?.cancel();
+    _cancellation = null;
+    final subscription = _subscription;
+    final session = _session;
+    _subscription = null;
+    _session = null;
+    _awaitingPlayback = false;
+    _startingBoost = null;
+    _restoringSpeed = null;
+    _speedChange = null;
+    _boosting = false;
+    _watchdog?.cancel();
+    _pauseDeadline?.cancel();
+    _pauseDeadline = null;
+    _hideControls?.cancel();
+    subscription?.cancel().ignore();
+    if (session != null) await session.dispose();
+  }
+
+  void _startWatchdog(int attempt) {
+    _watchdog?.cancel();
+    if (!_foreground) return;
+    _watchdog = Timer(const Duration(seconds: 30), () {
+      _fail(attempt, '加载超时，请检查网络后重试');
+    });
+  }
+
+  void _fail(int attempt, String message) {
+    if (!_current(attempt)) return;
+    _generation++;
+    _preloader?.cancelPreparation();
+    _flushProgress();
+    _closeSession().ignore();
+    if (_fullscreen) _setSystemBars(false);
+    setState(() {
+      _fullscreen = false;
+      _locked = false;
+      _error = message;
+    });
+  }
+
+  String _failureMessage(Object error) {
+    if (error is TimeoutException) return '加载超时，请检查网络后重试';
+    if (error is StateError) {
+      if (error.message.contains('过期')) return '播放地址已过期，请重试';
+      if (error.message.contains('公开') || error.message.contains('不可用')) {
+        return '来源暂未提供此集，请重新选集';
+      }
+    }
+    if (error is PlatformException ||
+        error is UnsupportedError ||
+        error is MissingPluginException) {
+      return '设备暂时无法播放此视频';
+    }
+    return '视频加载失败，请检查网络后重试';
+  }
+
+  Future<void> _open() async {
+    final attempt = ++_generation;
+    final request = _foreground ? Object() : null;
+    _playRequest = request;
+    _flushProgress();
+    setState(() {
+      _error = null;
+      _work = null;
+      _episode = null;
+      _event = null;
+      _seekPosition = null;
+      _lastSavedPosition = Duration.zero;
+      _switching = false;
+      _completed = false;
+      _boosting = false;
+    });
+    try {
+      await _closeSession();
+      if (!_current(attempt)) return;
+      final cancellation = CancellationToken();
+      _cancellation = cancellation;
+      _startWatchdog(attempt);
+      final catalog = ref.read(catalogRepositoryProvider);
+      if (catalog is PreparableCatalog) {
+        _preloader = catalog as PreparableCatalog;
+      }
+      final work = await waitForOperation(
+        catalog.findWork(widget.workId),
+        cancellation,
+      );
+      if (!_current(attempt)) return;
+      final episode = work?.episodes
+          .where((e) => e.id == widget.episodeId)
+          .firstOrNull;
+      if (work == null || episode == null || episode.workId != work.id) {
+        _fail(attempt, '此集已不可用，请重新选集');
+        return;
+      }
+      final asset = await catalog.findAsset(
+        episode.assetId,
+        cancellation: cancellation,
+      );
+      if (!_current(attempt)) return;
+      if (asset == null || (!asset.isRemote && !asset.redistributable)) {
+        _fail(attempt, '来源暂未提供此集，请重新选集');
+        return;
+      }
+      final storage = ref.read(libraryProvider.notifier);
+      _persist = (event) => storage.saveProgress(
+        workId: work.id,
+        episodeId: episode.id,
+        position: event.position,
+        duration: event.duration,
+      );
+      var library = const LibrarySnapshot();
+      try {
+        library = await storage.savedSnapshot();
+      } on LibraryWritePending {
+        _fail(attempt, '片库仍在保存，请稍后重试');
+        return;
+      } catch (_) {
+        // The app shell exposes the storage retry action.
+      }
+      if (!_current(attempt)) return;
+      final session = await ref
+          .read(playerBackendProvider)
+          .open(asset, cancellation: cancellation);
+      if (!_current(attempt)) {
+        await session.dispose();
+        return;
+      }
+      _cancellation = null;
+      _work = work;
+      _episode = episode;
+      _session = session;
+      _subscription = session.events.listen(
+        (event) => _onEvent(attempt, event),
+        onError: (Object error) => _fail(attempt, _failureMessage(error)),
+      );
+      _event = session.currentEvent;
+      if (_event!.status == PlayerStatus.error) {
+        _fail(attempt, '视频播放失败，请重试');
+        return;
+      }
+      final saved = library.progressByWorkId[work.id];
+      if (!_fromStart &&
+          saved != null &&
+          saved.episodeId == episode.id &&
+          saved.fraction < 1) {
+        await session.seek(saved.position);
+        if (!_current(attempt)) return;
+      }
+      if (library.playbackSpeed != 1) {
+        await session.setSpeed(library.playbackSpeed);
+        if (!_current(attempt)) return;
+      }
+      if (request != null && request == _playRequest) {
+        await _play(session, request);
+        if (!_current(attempt) || request != _playRequest) return;
+      } else if (_playRequest == null &&
+          _event?.status != PlayerStatus.preparing) {
+        _watchdog?.cancel();
+      }
+      _scheduleHide();
+      setState(() {});
+    } catch (error) {
+      _fail(attempt, _failureMessage(error));
+    }
+  }
+
+  void _onEvent(int attempt, PlaybackEvent event) {
+    if (!_current(attempt)) return;
+    if (event.status == PlayerStatus.error) {
+      _fail(attempt, '视频播放失败，请重试');
+      return;
+    }
+    final previous = _event;
+    final playing = event.status == PlayerStatus.playing;
+    final finished = event.status == PlayerStatus.completed;
+    // Native time updates may still report playing while pause is in flight.
+    if (playing && _playRequest == null) return;
+    // A replay seek can still report the previous run's completed state.
+    if (_awaitingPlayback && _completed && finished) return;
+    if (event.status == PlayerStatus.paused || finished) {
+      _pauseDeadline?.cancel();
+      _pauseDeadline = null;
+    }
+    if (playing || (finished && event.position > Duration.zero)) {
+      _awaitingPlayback = false;
+    }
+    if (playing &&
+        (previous?.position != event.position ||
+            previous?.status != event.status)) {
+      _startWatchdog(attempt);
+    } else if (!_awaitingPlayback &&
+        (finished ||
+            event.status == PlayerStatus.paused ||
+            (_playRequest == null && event.status == PlayerStatus.ready))) {
+      _watchdog?.cancel();
+    }
+    setState(() {
+      _event = event;
+      if (!playing && !_locked) _controlsVisible = true;
+    });
+    if (playing && previous?.status != event.status) {
+      _scheduleHide();
+      final episodes = _work!.episodes;
+      final next = episodes.indexOf(_episode!) + 1;
+      if (next < episodes.length) {
+        unawaited(_preloader?.prepareAsset(episodes[next].assetId));
+      }
+    }
+    // Media preparation can report zeroes before a pending resume seek completes.
+    if ((playing || finished || event.status == PlayerStatus.paused) &&
+        event.position > Duration.zero) {
+      _fromStart = false;
+      _checkpoint = event;
+      if (!playing ||
+          (event.position - _lastSavedPosition).abs() >=
+              const Duration(seconds: 5)) {
+        _flushProgress();
+      }
+    }
+    if (playing) _completed = false;
+    if (finished && !_completed) {
+      _completed = true;
+      if (_playRequest != null &&
+          !_panelOpen &&
+          ref.read(libraryProvider).autoPlay) {
+        _switchEpisode(1);
+      }
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (_foreground == foreground) return;
+    setState(() => _foreground = foreground);
+    if (!_foreground) {
+      final shouldPause =
+          _awaitingPlayback || _event?.status == PlayerStatus.playing;
+      _playRequest = null;
+      _awaitingPlayback = false;
+      _hideControls?.cancel();
+      if (!_locked) _controlsVisible = true;
+      if (_session != null) _preloader?.cancelPreparation();
+      _watchdog?.cancel();
+      _flushProgress();
+      _setBoost(false);
+      final session = _session;
+      if (session != null && shouldPause) {
+        unawaited(_pause(session));
+      }
+    } else if (_error == null &&
+        (_session == null || _event?.status == PlayerStatus.preparing)) {
+      _startWatchdog(_generation);
+    }
+  }
+
+  Future<void> _pause(PlayerSession session) async {
+    await _setBoost(false);
+    if (!mounted || session != _session) return;
+    if (_pauseDeadline != null) return;
+    final attempt = _generation;
+    _playRequest = null;
+    _watchdog?.cancel();
+    _hideControls?.cancel();
+    _flushProgress();
+    // The platform may acknowledge the command before the player stops.
+    final deadline = Timer(const Duration(seconds: 5), () {
+      _fail(attempt, '暂停失败，请重试');
+    });
+    setState(() => _pauseDeadline = deadline);
+    try {
+      await session.pause();
+    } catch (_) {
+      if (_pauseDeadline == deadline) _fail(attempt, '暂停失败，请重试');
+    }
+  }
+
+  @override
+  void dispose() {
+    _unlockFocus.dispose();
+    _playbackFocus.dispose();
+    _settingsFocus.dispose();
+    _episodesFocus.dispose();
+    _seekFocus.dispose();
+    _autoPlayFocus.dispose();
+    _speedFocus.dispose();
+    _episodeFocus.dispose();
+    _generation++;
+    if (!_switching) _preloader?.cancelPreparation();
+    WidgetsBinding.instance.removeObserver(this);
+    if (_fullscreen && !_switching) _setSystemBars(false);
+    _flushProgress();
+    _closeSession().ignore();
+    super.dispose();
+  }
+
+  void _flushProgress() {
+    final event = _checkpoint;
+    if (event == null) return;
+    _checkpoint = null;
+    _lastSavedPosition = event.position;
+    unawaited(_saveProgress(event));
+  }
+
+  Future<void> _saveProgress(PlaybackEvent event) async {
+    try {
+      await _persist?.call(event);
+    } catch (_) {
+      if (mounted) _showStorageFailure(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final work = _work;
+    final episode = _episode;
+    final event = _event;
+    if (_error != null || work == null || episode == null || event == null) {
+      return ReeloPage(
+        child: Column(
+          children: [
+            _PageBack(fallback: '/detail/${widget.workId}'),
+            if (_error != null) ...[
+              ReeloEmptyState(
+                icon: Icons.error_outline_rounded,
+                title: _error!,
+                description: '返回详情后可以重新选择剧集。',
+              ),
+              FilledButton.icon(
+                onPressed: _open,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('重试'),
+              ),
+            ] else
+              const ReeloLoading(),
+          ],
+        ),
+      );
+    }
+    final library = ref.watch(libraryProvider);
+    final favorite = library.isFavorite(work.id);
+    final playing = event.status == PlayerStatus.playing;
+    final finished = event.status == PlayerStatus.completed;
+    final first = work.episodes.first.id == episode.id;
+    final last = work.episodes.last.id == episode.id;
+    final episodeLabel = '第 ${episode.number} 集';
+    final title = episode.title.trim();
+    final heading =
+        title.isEmpty ||
+            title.replaceAll(RegExp(r'\s+'), '') == '第${episode.number}集'
+        ? episodeLabel
+        : '$episodeLabel · $title';
+    final hasDuration = event.duration > Duration.zero;
+    final position = hasDuration
+        ? (_seekPosition ?? event.position.inMilliseconds)
+              .clamp(0, event.duration.inMilliseconds)
+              .toDouble()
+        : 0.0;
+    final header = Row(
+      children: [
+        IconButton(
+          tooltip: _fullscreen ? '退出全屏' : '返回详情',
+          onPressed: _back,
+          icon: Icon(
+            _fullscreen
+                ? Icons.fullscreen_exit_rounded
+                : Icons.arrow_back_rounded,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            _fullscreen ? '${work.title} · $episodeLabel' : work.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+        ),
+        IconButton(
+          tooltip: favorite ? '取消收藏' : '收藏',
+          onPressed: () => _toggleFavorite(work.id),
+          icon: Icon(
+            favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            color: favorite ? reeloAccent : null,
+          ),
+        ),
+        IconButton(
+          focusNode: _settingsFocus,
+          tooltip: '播放设置',
+          onPressed: _showPreferences,
+          icon: const Icon(Icons.tune_rounded),
+        ),
+        if (_fullscreen)
+          IconButton(
+            tooltip: '锁定屏幕',
+            onPressed: () {
+              unawaited(_setBoost(false));
+              setState(() => _locked = true);
+            },
+            icon: const Icon(Icons.lock_open_rounded),
+          ),
+      ],
+    );
+    final secondaryColor = _fullscreen
+        ? Colors.white70
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    final timeStyle = TextStyle(
+      fontSize: 12,
+      color: secondaryColor,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final controls = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!_fullscreen) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              Text(heading, style: Theme.of(context).textTheme.titleLarge),
+              Text(
+                work.isRemote ? work.sourceName : '演示片段',
+                style: TextStyle(fontSize: 12, color: secondaryColor),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+        if (finished && !_awaitingPlayback)
+          Text(
+            last
+                ? (work.episodeCount > work.episodes.length
+                      ? '已看完当前公开剧集'
+                      : '全剧已看完')
+                : '本集已播完',
+            style: const TextStyle(color: reeloAccent),
+          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            IconButton(
+              tooltip: '回退 15 秒',
+              onPressed: hasDuration ? () => _jump(-15) : null,
+              icon: const Icon(Icons.replay_rounded),
+            ),
+            IconButton(
+              tooltip: '上一集',
+              onPressed: first ? null : () => _switchEpisode(-1),
+              icon: const Icon(Icons.skip_previous_rounded),
+            ),
+            IconButton(
+              focusNode: _playbackFocus,
+              autofocus: ref.watch(televisionProvider),
+              tooltip: playing ? '暂停' : '播放',
+              onPressed: _awaitingPlayback || _pauseDeadline != null
+                  ? null
+                  : _togglePlayback,
+              color: _fullscreen ? Colors.white : reeloAccent,
+              icon: Icon(
+                playing
+                    ? Icons.pause_circle_filled_rounded
+                    : Icons.play_circle_fill_rounded,
+                size: 50,
+              ),
+            ),
+            IconButton(
+              tooltip: '下一集',
+              onPressed: last ? null : () => _switchEpisode(1),
+              icon: const Icon(Icons.skip_next_rounded),
+            ),
+            IconButton(
+              focusNode: _episodesFocus,
+              tooltip: _fullscreen ? '选集' : '全屏播放',
+              onPressed: _fullscreen
+                  ? _showEpisodes
+                  : () => _setFullscreen(true),
+              icon: Icon(
+                _fullscreen
+                    ? Icons.video_library_outlined
+                    : Icons.fullscreen_rounded,
+              ),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Text(
+              _formatDuration(
+                hasDuration
+                    ? Duration(milliseconds: position.round())
+                    : event.position,
+              ),
+              style: timeStyle,
+            ),
+            Expanded(
+              child: Slider(
+                focusNode: _seekFocus,
+                value: position,
+                max: hasDuration ? event.duration.inMilliseconds.toDouble() : 1,
+                onChangeStart: (_) => _hideControls?.cancel(),
+                onChanged: hasDuration
+                    ? (value) => setState(() => _seekPosition = value)
+                    : null,
+                onChangeEnd: _seekTo,
+              ),
+            ),
+            Text(
+              hasDuration ? _formatDuration(event.duration) : '--:--',
+              style: timeStyle,
+            ),
+          ],
+        ),
+        if (library.playbackSpeed != 1)
+          Center(child: Text('${library.playbackSpeed}×', style: timeStyle)),
+      ],
+    );
+    final video = _video(work, event);
+    if (_fullscreen) return _immersiveView(video, header, controls);
+    final page = ReeloPage(
+      bottomPadding: 28,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth > 720;
+              final viewport = MediaQuery.sizeOf(context).height;
+              // Leave room for controls and the first episode row on short phones.
+              final maxHeight = wide
+                  ? 620.0
+                  : (viewport - 375).clamp(180.0, 520.0);
+              final height = (viewport * (wide ? 0.72 : 0.52)).clamp(
+                180.0,
+                maxHeight,
+              );
+              final frame = Center(
+                child: SizedBox(
+                  width: height * 9 / 16,
+                  height: height,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: video,
+                  ),
+                ),
+              );
+              final panel = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  controls,
+                  const SizedBox(height: 10),
+                  _EpisodeSelection(
+                    work: work,
+                    selectedId: episode.id,
+                    replaceRoute: true,
+                    onSelect: _selectEpisode,
+                  ),
+                ],
+              );
+              if (wide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: frame),
+                    const SizedBox(width: 30),
+                    Expanded(flex: 4, child: panel),
+                  ],
+                );
+              }
+              return Column(
+                children: [frame, const SizedBox(height: 17), panel],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: CoverLight(
+            work: work,
+            builder: (context, tint) => DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: MediaQuery.sizeOf(context).width > 784
+                      ? const Alignment(-0.4, -0.2)
+                      : const Alignment(0, -0.28),
+                  radius: 0.88,
+                  colors: [
+                    tint.withValues(alpha: dark ? 0.38 : 0.18),
+                    tint.withValues(alpha: 0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        page,
+      ],
+    );
+  }
+
+  Widget _video(Work work, PlaybackEvent event) {
+    final session = _session;
+    return GestureDetector(
+      key: const ValueKey('player-video'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _locked
+          ? null
+          : () {
+              if (_fullscreen) {
+                setState(() => _controlsVisible = !_controlsVisible);
+                _scheduleHide();
+              } else {
+                _togglePlayback();
+              }
+            },
+      onDoubleTapDown: _locked
+          ? null
+          : (details) => _doubleTapX = details.localPosition.dx,
+      onDoubleTap: _locked
+          ? null
+          : () {
+              final fraction = _doubleTapX / _videoWidth;
+              if (fraction > 0.33 && fraction < 0.67) {
+                _togglePlayback();
+              } else {
+                _jump(fraction < 0.5 ? -15 : 15);
+              }
+            },
+      onLongPressStart: _locked ? null : (_) => _setBoost(true),
+      onLongPressEnd: _locked ? null : (_) => _setBoost(false),
+      onLongPressCancel: _locked ? null : () => _setBoost(false),
+      onVerticalDragEnd: !_fullscreen || _locked
+          ? null
+          : (details) {
+              final velocity = details.primaryVelocity ?? 0;
+              if (velocity.abs() > 180) _switchEpisode(velocity < 0 ? 1 : -1);
+            },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _videoWidth = constraints.maxWidth;
+          return ColoredBox(
+            color: Colors.black,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(
+                  child: AspectRatio(
+                    aspectRatio: 9 / 16,
+                    child: session is OhosPlayerSession
+                        ? Texture(textureId: session.textureId)
+                        : _WorkImage(
+                            work: work,
+                            asset: work.wideAsset ?? work.posterAsset,
+                          ),
+                  ),
+                ),
+                if (session is FakePlayerSession)
+                  Positioned(
+                    top: _fullscreen ? 62 : 10,
+                    left: 10,
+                    child: const _PlaybackBadge('模拟播放预览'),
+                  ),
+                if (_boosting) const Center(child: _PlaybackBadge('2× 加速中')),
+                if (_foreground &&
+                    (_awaitingPlayback ||
+                        event.status == PlayerStatus.preparing))
+                  const Center(
+                    child: SizedBox.square(
+                      dimension: 32,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: reeloAccent,
+                        backgroundColor: Colors.black38,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  double _doubleTapX = 0;
+  double _videoWidth = 1;
+
+  Widget _immersiveView(Widget video, Widget header, Widget controls) {
+    if (_locked && ref.read(televisionProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _locked) _unlockFocus.requestFocus();
+      });
+    }
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _back,
+          if (!_locked)
+            const SingleActivator(LogicalKeyboardKey.space): _togglePlayback,
+        },
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyUpEvent) return KeyEventResult.ignored;
+            if (_locked) {
+              return const [
+                    LogicalKeyboardKey.arrowUp,
+                    LogicalKeyboardKey.arrowDown,
+                    LogicalKeyboardKey.arrowLeft,
+                    LogicalKeyboardKey.arrowRight,
+                  ].contains(event.logicalKey)
+                  ? KeyEventResult.handled
+                  : KeyEventResult.ignored;
+            }
+            const remoteKeys = [
+              LogicalKeyboardKey.arrowUp,
+              LogicalKeyboardKey.arrowDown,
+              LogicalKeyboardKey.arrowLeft,
+              LogicalKeyboardKey.arrowRight,
+              LogicalKeyboardKey.select,
+              LogicalKeyboardKey.enter,
+            ];
+            if (!remoteKeys.contains(event.logicalKey)) {
+              return KeyEventResult.ignored;
+            }
+            final hidden = !_controlsVisible;
+            if (!hidden) {
+              final direction = switch (event.logicalKey) {
+                LogicalKeyboardKey.arrowUp => TraversalDirection.up,
+                LogicalKeyboardKey.arrowDown => TraversalDirection.down,
+                LogicalKeyboardKey.arrowLeft => TraversalDirection.left,
+                LogicalKeyboardKey.arrowRight => TraversalDirection.right,
+                _ => null,
+              };
+              if (direction != null) {
+                final current = FocusManager.instance.primaryFocus;
+                final target = switch (direction) {
+                  TraversalDirection.up when _seekFocus.hasFocus =>
+                    _playbackFocus,
+                  TraversalDirection.up => _settingsFocus,
+                  TraversalDirection.down => _seekFocus,
+                  TraversalDirection.left => _episodesFocus,
+                  TraversalDirection.right => _episodesFocus,
+                };
+                assert(current != null);
+                target.requestFocus();
+                _scheduleHide();
+                return KeyEventResult.handled;
+              }
+            }
+            if (hidden) {
+              setState(() => _controlsVisible = true);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _controlsVisible && !_locked) {
+                  _playbackFocus.requestFocus();
+                }
+              });
+            }
+            _scheduleHide();
+            return hidden ? KeyEventResult.handled : KeyEventResult.ignored;
+          },
+          child: FocusTraversalGroup(
+            policy: WidgetOrderTraversalPolicy(),
+            child: Theme(
+              data: reeloTheme,
+              child: Material(
+                color: Colors.black,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    video,
+                    if (_locked)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: IconButton.filledTonal(
+                          focusNode: _unlockFocus,
+                          tooltip: '解除锁定',
+                          onPressed: _unlock,
+                          icon: const Icon(Icons.lock_rounded),
+                        ),
+                      )
+                    else if (_controlsVisible) ...[
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: DecoratedBox(
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.black87, Colors.transparent],
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 4, 8, 28),
+                            child: header,
+                          ),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: FractionallySizedBox(
+                          widthFactor: 1,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight:
+                                  MediaQuery.sizeOf(context).height * 0.65,
+                            ),
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black54,
+                                    Colors.black87,
+                                  ],
+                                  stops: [0, 0.38, 1],
+                                ),
+                              ),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  28,
+                                  16,
+                                  12,
+                                ),
+                                child: controls,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _scheduleHide() {
+    _hideControls?.cancel();
+    if (!_fullscreen ||
+        _panelOpen ||
+        !_controlsVisible ||
+        _event?.status != PlayerStatus.playing) {
+      return;
+    }
+    _hideControls = Timer(const Duration(seconds: 4), () {
+      if (mounted && _event?.status == PlayerStatus.playing) {
+        setState(() => _controlsVisible = false);
+      }
+    });
+  }
+
+  void _setSystemBars(bool fullscreen) {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        fullscreen ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
+  void _setFullscreen(bool fullscreen) {
+    unawaited(_setBoost(false));
+    _setSystemBars(fullscreen);
+    setState(() {
+      _fullscreen = fullscreen;
+      _controlsVisible = true;
+    });
+    _scheduleHide();
+  }
+
+  void _unlock() {
+    setState(() {
+      _locked = false;
+      _controlsVisible = true;
+    });
+    _scheduleHide();
+  }
+
+  void _back() {
+    if (_locked) {
+      _unlock();
+    } else if (_fullscreen) {
+      _setFullscreen(false);
+    } else if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/detail/${widget.workId}');
+    }
+  }
+
+  Future<void> _toggleFavorite(String id) async {
+    try {
+      await ref.read(libraryProvider.notifier).toggleFavorite(id);
+    } catch (_) {
+      if (mounted) _showStorageFailure(context);
+    }
+  }
+
+  Future<void> _setPreference({double? speed, bool? autoPlay}) async {
+    final session = _session;
+    if (session == null) return;
+    if (speed == null) {
+      return _applyPreference(session, autoPlay: autoPlay);
+    }
+    // Keep native changes, persistence and rollback in the same order.
+    final pending = _speedChange ?? _restoringSpeed ?? Future<void>.value();
+    final change = pending.then((_) async {
+      if (!mounted || session != _session) return;
+      await _applyPreference(session, speed: speed);
+    });
+    _speedChange = change;
+    try {
+      await change;
+    } finally {
+      if (_speedChange == change) _speedChange = null;
+    }
+  }
+
+  Future<void> _applyPreference(
+    PlayerSession session, {
+    double? speed,
+    bool? autoPlay,
+  }) async {
+    final previous = ref.read(libraryProvider).playbackSpeed;
+    try {
+      if (speed != null) await session.setSpeed(speed);
+      if (!mounted || session != _session) return;
+      await ref
+          .read(libraryProvider.notifier)
+          .setPlaybackPreferences(playbackSpeed: speed, autoPlay: autoPlay);
+    } catch (_) {
+      if (!mounted || session != _session) return;
+      _notify('播放设置未能保存');
+      if (speed != null) {
+        try {
+          await session.setSpeed(previous);
+        } catch (_) {
+          if (session == _session) _fail(_generation, '倍速恢复失败，请重试');
+        }
+      }
+    }
+  }
+
+  void _notify(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _showPreferences() async {
+    await _panel<void>(
+      initialFocus: _speedFocus,
+      (context) => Consumer(
+        builder: (context, ref, _) {
+          final library = ref.watch(libraryProvider);
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('播放倍速', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final rate in playbackSpeeds)
+                    ChoiceChip(
+                      autofocus: rate == library.playbackSpeed,
+                      focusNode: rate == library.playbackSpeed
+                          ? _speedFocus
+                          : null,
+                      label: Text(
+                        '${rate == rate.round() ? rate.toInt() : rate}×',
+                      ),
+                      selected: library.playbackSpeed == rate,
+                      showCheckmark: false,
+                      onSelected: (_) => _setPreference(speed: rate),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                focusNode: _autoPlayFocus,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('自动连播'),
+                value: library.autoPlay,
+                onChanged: (value) => _setPreference(autoPlay: value),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showEpisodes() async {
+    final work = _work!;
+    final selected = await _panel<Episode>(
+      initialFocus: _episodeFocus,
+      (context) => _EpisodeSelection(
+        work: work,
+        selectedId: _episode!.id,
+        selectedFocusNode: _episodeFocus,
+        onSelect: (episode) => Navigator.of(context).pop(episode),
+      ),
+    );
+    if (mounted && work == _work && selected != null) _selectEpisode(selected);
+  }
+
+  Future<T?> _panel<T>(WidgetBuilder builder, {FocusNode? initialFocus}) async {
+    unawaited(_setBoost(false));
+    _panelOpen = true;
+    final attempt = _generation;
+    final wasComplete = _completed;
+    _hideControls?.cancel();
+    try {
+      final selection = await showGeneralDialog<T>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: '关闭',
+        pageBuilder: (context, animation, secondaryAnimation) {
+          if (ref.read(televisionProvider)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) initialFocus?.requestFocus();
+            });
+          }
+          final size = MediaQuery.sizeOf(context);
+          final side = size.width > size.height;
+          return SafeArea(
+            child: Align(
+              alignment: side ? Alignment.centerRight : Alignment.bottomCenter,
+              child: Material(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(22),
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  width: side ? 360 : 540,
+                  height: side ? double.infinity : null,
+                  constraints: BoxConstraints(
+                    maxHeight: size.height * (side ? 1 : 0.74),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: IconButton(
+                            tooltip: '关闭',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                        builder(context),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+      if (_current(attempt) &&
+          selection == null &&
+          !wasComplete &&
+          _completed &&
+          _playRequest != null &&
+          ref.read(libraryProvider).autoPlay) {
+        _switchEpisode(1);
+      }
+      return selection;
+    } finally {
+      _panelOpen = false;
+      if (mounted) {
+        _scheduleHide();
+        if (ref.read(televisionProvider) && !_locked) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && !_locked) _playbackFocus.requestFocus();
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _setBoost(bool value) {
+    final session = _session;
+    if (session == null) return Future.value();
+    if (_restoringSpeed != null) return _restoringSpeed!;
+    if (value) {
+      if (_locked ||
+          _speedChange != null ||
+          _panelOpen ||
+          !_foreground ||
+          _event?.status != PlayerStatus.playing) {
+        return Future.value();
+      }
+      return _startingBoost ??= _startBoost(session);
+    }
+    final starting = _startingBoost;
+    if (starting == null) return Future.value();
+    return _restoringSpeed = _restoreSpeed(session, starting);
+  }
+
+  Future<void> _startBoost(PlayerSession session) async {
+    try {
+      await session.setSpeed(2);
+      if (mounted && session == _session) setState(() => _boosting = true);
+    } catch (_) {
+      if (mounted && session == _session) {
+        _startingBoost = null;
+        _notify('倍速切换失败');
+      }
+    }
+  }
+
+  Future<void> _restoreSpeed(
+    PlayerSession session,
+    Future<void> starting,
+  ) async {
+    try {
+      // A release may arrive before the native boost request completes.
+      await starting;
+      if (!mounted || session != _session || !_boosting) return;
+      await session.setSpeed(ref.read(libraryProvider).playbackSpeed);
+      if (mounted && session == _session) setState(() => _boosting = false);
+    } catch (_) {
+      if (mounted && session == _session) _fail(_generation, '倍速恢复失败，请重试');
+    } finally {
+      if (session == _session) {
+        _startingBoost = null;
+        _restoringSpeed = null;
+      }
+    }
+  }
+
+  Future<void> _play(
+    PlayerSession session,
+    Object request, {
+    bool replay = false,
+  }) async {
+    setState(() => _awaitingPlayback = true);
+    _startWatchdog(_generation);
+    try {
+      if (replay) await session.seek(Duration.zero);
+      if (session == _session && request == _playRequest) await session.play();
+    } catch (_) {
+      if (session == _session && request == _playRequest) rethrow;
+    }
+  }
+
+  Future<void> _togglePlayback() async {
+    final session = _session;
+    if (session == null ||
+        !_foreground ||
+        _awaitingPlayback ||
+        _pauseDeadline != null) {
+      return;
+    }
+    if (_event?.status == PlayerStatus.playing) return _pause(session);
+    final request = Object();
+    _playRequest = request;
+    try {
+      await _play(
+        session,
+        request,
+        replay: _event?.status == PlayerStatus.completed,
+      );
+    } catch (_) {
+      if (session == _session && request == _playRequest) {
+        _fail(_generation, '播放控制失败，请重试');
+      }
+    }
+  }
+
+  void _jump(int seconds) {
+    final event = _event!;
+    if (event.duration <= Duration.zero) return;
+    final target = (event.position.inMilliseconds + seconds * 1000).clamp(
+      0,
+      event.duration.inMilliseconds,
+    );
+    _seekTo(target.toDouble());
+  }
+
+  Future<void> _seekTo(double value) async {
+    final session = _session;
+    if (session == null) return;
+    try {
+      await session.seek(Duration(milliseconds: value.round()));
+    } catch (_) {
+      if (mounted && session == _session) _notify('进度调整失败，请重试');
+    } finally {
+      if (mounted && session == _session) {
+        setState(() => _seekPosition = null);
+        _scheduleHide();
+      }
+    }
+  }
+
+  void _switchEpisode(int offset) {
+    final episodes = _work!.episodes;
+    final index =
+        episodes.indexWhere((item) => item.id == _episode!.id) + offset;
+    if (index >= 0 && index < episodes.length) _selectEpisode(episodes[index]);
+  }
+
+  Future<void> _selectEpisode(Episode episode) async {
+    if (_switching || _error != null || episode.id == _episode?.id) return;
+    _switching = true;
+    _preloader?.cancelPreparation(keep: episode.assetId);
+    final attempt = ++_generation;
+    _flushProgress();
+    try {
+      await _closeSession();
+      if (!mounted || attempt != _generation) return;
+      final suffix = _locked
+          ? '?fullscreen=1&locked=1'
+          : _fullscreen
+          ? '?fullscreen=1'
+          : '';
+      context.pushReplacement('/play/${episode.workId}/${episode.id}$suffix');
+    } catch (_) {
+      _fail(attempt, '切集失败，请重试');
+    }
+  }
+
+  String _formatDuration(Duration value) {
+    final minutes = value.inMinutes.toString().padLeft(2, '0');
+    final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+}
+
+class _PlaybackBadge extends StatelessWidget {
+  const _PlaybackBadge(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xBA000000),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      child: Text(
+        label,
+        style: const TextStyle(color: Colors.white, fontSize: 11),
+      ),
+    ),
+  );
+}

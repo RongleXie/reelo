@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router.dart';
+import 'core/providers.dart';
 import 'core/theme.dart';
 
 class ReeloApp extends ConsumerWidget {
@@ -12,7 +13,9 @@ class ReeloApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Reelo',
       debugShowCheckedModeBanner: false,
-      theme: reeloTheme,
+      theme: ref.watch(libraryProvider.select((library) => library.lightTheme))
+          ? reeloLightTheme
+          : reeloTheme,
       routerConfig: ref.watch(routerProvider),
     );
   }

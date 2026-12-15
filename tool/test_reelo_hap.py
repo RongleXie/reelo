@@ -1,0 +1,208 @@
+import json
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from tool import reelo_hap
+
+
+class VerifyAppPackTests(unittest.TestCase):
+    def setUp(self):
+        reelo_hap.CACHE.mkdir(exist_ok=True)
+        self.temporary_directory = tempfile.TemporaryDirectory(dir=reelo_hap.CACHE)
+        self.addCleanup(self.temporary_directory.cleanup)
+        self.app = reelo_hap.read_json(reelo_hap.ROOT / 'ohos/AppScope/app.json5')['app']
+        self.entry = reelo_hap.read_json(
+            reelo_hap.ROOT / 'ohos/entry/src/main/module.json5'
+        )['module']
+        self.module = {
+            'mainAbility': self.entry['mainElement'],
+            'deviceTypes': sorted(self.entry['deviceTypes']),
+            'bundle': self.app['bundleName'],
+            'version': f"{self.app['versionName']}+{self.app['versionCode']}",
+            'abi': 'arm64-v8a',
+            'bytes': 12,
+            'sha256': 'module-digest',
+        }
+
+    def make_pack_info(self):
+        return {
+            'summary': {
+                'app': {
+                    'bundleName': self.app['bundleName'],
+                    'version': {
+                        'code': self.app['versionCode'],
+                        'name': self.app['versionName'],
+                    },
+                },
+                'modules': [{
+                    'distro': {'moduleType': 'entry', 'moduleName': 'entry'},
+                    'mainAbility': self.entry['mainElement'],
+                    'deviceType': self.entry['deviceTypes'][::-1],
+                }],
+            },
+            'packages': [{
+                'moduleType': 'entry', 'name': 'entry-default',
+                'deviceType': self.entry['deviceTypes'].copy(),
+            }],
+        }
+
+    def verify(self, pack_info):
+        app_pack = Path(self.temporary_directory.name) / 'test.app'
+        with ZipFile(app_pack, 'w') as archive:
+            archive.writestr('pack.info', json.dumps(pack_info))
+            archive.writestr('entry-default.hap', b'module')
+        with patch.object(reelo_hap, 'check_artifact', return_value=self.module):
+            return reelo_hap.verify_app_pack(Path('unused'), app_pack)
+
+    def test_pack_metadata_matches_project_and_module(self):
+        report = self.verify(self.make_pack_info())
+
+        self.assertEqual(report['bundle'], self.app['bundleName'])
+        self.assertEqual(report['version'], self.module['version'])
+        self.assertEqual(report['module'], 'entry-default.hap')
+        self.assertEqual(
+            report['moduleSignature'],
+            'DevEco Testing Only cloud signing pending',
+        )
+
+    def test_pack_rejects_mismatched_bundle_version_and_module(self):
+        pack_info = self.make_pack_info()
+        pack_info['summary']['app']['bundleName'] = 'io.example.other'
+
+        with self.assertRaisesRegex(ValueError, 'bundle and version'):
+            self.verify(pack_info)
+
+        pack_info = self.make_pack_info()
+        pack_info['summary']['app']['version']['code'] += 1
+
+        with self.assertRaisesRegex(ValueError, 'bundle and version'):
+            self.verify(pack_info)
+
+        pack_info = self.make_pack_info()
+        pack_info['packages'][0]['name'] = 'another-module'
+
+        with self.assertRaisesRegex(ValueError, 'module metadata'):
+            self.verify(pack_info)
+
+    def test_pack_rejects_wrong_entry(self):
+        info = self.make_pack_info()
+        info['summary']['modules'][0]['mainAbility'] = 'OtherAbility'
+        with self.assertRaisesRegex(ValueError, 'module metadata'):
+            self.verify(info)
+        info = self.make_pack_info()
+        info['summary']['modules'][0]['distro']['moduleName'] = 'other'
+        with self.assertRaisesRegex(ValueError, 'module metadata'):
+            self.verify(info)
+
+    def test_pack_validates_both_device_lists(self):
+        info = self.make_pack_info()
+        for item in (info['summary']['modules'][0], info['packages'][0]):
+            devices = item['deviceType']
+            for invalid in (None, ['phone'], devices + ['phone'], [1], 'tv'):
+                with self.subTest(invalid=invalid):
+                    item['deviceType'] = invalid
+                    with self.assertRaisesRegex(ValueError, 'device types'):
+                        self.verify(info)
+            item['deviceType'] = devices
+
+    def check_hap(self, *, missing=None, altered=None, **module_fields):
+        path = Path(self.temporary_directory.name) / 'test.hap'
+        manifest = {
+            'app': {**self.app, 'debug': False},
+            'module': {**self.entry, **module_fields},
+        }
+        assets = list(reelo_hap.verified_digests())
+        assets.extend(['assets/fonts/NotoSansSC-Regular.ttf',
+                       'assets/fonts/NotoSansSC-Bold.ttf', 'assets/fonts/OFL.txt'])
+        with ZipFile(path, 'w') as archive:
+            archive.writestr('module.json', json.dumps(manifest))
+            for name in ('ets/modules.abc', 'libs/arm64-v8a/libapp.so', 'libs/arm64-v8a/libflutter.so'):
+                archive.writestr(name, b'test')
+            for name in assets:
+                if name == missing:
+                    continue
+                data = b'changed' if name == altered else (reelo_hap.ROOT / name).read_bytes()
+                archive.writestr('resources/rawfile/flutter_assets/' + name, data)
+        return reelo_hap.check_artifact(path)
+
+    def test_hap_accepts_reordered_devices_and_shared_demo_clip(self):
+        report = self.check_hap(deviceTypes=self.entry['deviceTypes'][::-1])
+        self.assertEqual(report['deviceTypes'], self.module['deviceTypes'])
+
+    def test_hap_rejects_wrong_main_ability_or_devices(self):
+        for change in ({'mainElement': 'Other'}, {'deviceTypes': ['phone']}):
+            with self.assertRaisesRegex(ValueError, 'differ from the project'):
+                self.check_hap(**change)
+
+    def test_hap_rejects_missing_media_and_license(self):
+        for name in ('assets/demo/reelo-synthetic.mp4', 'assets/fonts/OFL.txt'):
+            with self.assertRaisesRegex(ValueError, 'Missing packaged asset: ' + name):
+                self.check_hap(missing=name)
+
+    def test_hap_rejects_changed_images_and_manifests(self):
+        image = next(path for path in reelo_hap.verified_digests() if path.endswith('.webp'))
+        for name in (image, 'assets/artwork/sources.json', 'assets/demo/MEDIA-LICENSE.json'):
+            with self.assertRaisesRegex(ValueError, 'Packaged asset differs from ' + name):
+                self.check_hap(altered=name)
+
+    def test_pack_rejects_malformed_pack_info(self):
+        with self.assertRaisesRegex(ValueError, 'Invalid App Pack metadata'):
+            self.verify({})
+
+    def test_app_pack_build_failure_includes_task_and_diagnostic(self):
+        failure = reelo_hap.subprocess.CompletedProcess(
+            args=['hvigorw', 'assembleApp'],
+            returncode=1,
+            stdout=b'App Pack build error',
+            stderr=b'',
+        )
+        with patch.object(reelo_hap.subprocess, 'run', return_value=failure):
+            with self.assertRaisesRegex(ValueError, 'assembleApp failed.*App Pack build error'):
+                reelo_hap.run_assembly(Path('hvigorw'), Path('studio'), Path('host'), {}, True, True)
+
+    def test_app_pack_is_exported_to_project_upload_location(self):
+        with tempfile.TemporaryDirectory(dir=reelo_hap.CACHE) as directory:
+            root = Path(directory)
+            studio = root / 'studio'
+            hvigor = studio / 'tools/hvigor/hvigor'
+            hvigor.mkdir(parents=True)
+            (hvigor / 'package.json').write_text(
+                json.dumps({'version': '6.26.22'}), encoding='utf-8'
+            )
+            (root / 'toolchain.json').write_text(
+                json.dumps({'flutter': {'revision': 'test-revision'}}),
+                encoding='utf-8',
+            )
+            source = root / 'incoming.app'
+            source.write_bytes(b'verified app pack')
+            digest = reelo_hap.hashlib.sha256(source.read_bytes()).hexdigest()
+            args = SimpleNamespace(
+                app_pack=True, verify=None, verify_app_pack=None, unsigned=False
+            )
+            with (
+                patch.object(reelo_hap, 'ROOT', root),
+                patch.object(reelo_hap, 'verify_app_pack', return_value={'sha256': digest}),
+                redirect_stdout(StringIO()) as output,
+            ):
+                reelo_hap.verify_and_export(studio, args, source)
+
+            report = json.loads(output.getvalue())
+
+            build_copy = root / 'build/ohos/app/reelo-default-signed.app'
+            upload_copy = root / 'ohos/build/outputs/default/reelo-default-signed.app'
+            self.assertEqual(build_copy.read_bytes(), source.read_bytes())
+            self.assertEqual(upload_copy.read_bytes(), source.read_bytes())
+            self.assertEqual(
+                report['devEcoUploadFile'],
+                'ohos/build/outputs/default/reelo-default-signed.app',
+            )
+
+
+if __name__ == '__main__':
+    unittest.main()

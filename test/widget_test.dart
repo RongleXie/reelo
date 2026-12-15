@@ -1,10 +1,104 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reelo/app.dart';
+import 'package:reelo/core/providers.dart';
 import 'package:reelo/core/router.dart';
+import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/data/library_repository.dart';
+import 'package:reelo/data/local_state_store.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/playback/player_backend.dart';
+
+final _demoCatalog = catalogRepositoryProvider.overrideWithValue(
+  DemoCatalogRepository(),
+);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    // Layout tests start with an empty library and no native storage host.
+    const storage = MethodChannel('reelo.storage');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(storage, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
+  });
+
+  testWidgets('merge feedback leaves the floating dock tappable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      ProviderScope(overrides: [_demoCatalog], child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    final library = find.text('片库');
+    ScaffoldMessenger.of(
+      tester.element(library),
+    ).showSnackBar(const SnackBar(content: Text('片库已合并')));
+    await tester.pumpAndSettle();
+    expect(find.text('片库已合并'), findsOneWidget);
+    expect(library.hitTestable(), findsOneWidget);
+    await tester.tap(library);
+    await tester.pumpAndSettle();
+    expect(find.text('观看历史'), findsOneWidget);
+  });
+
+  testWidgets('narrow layouts support enlarged text and missing content back', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final router = container.read(routerProvider);
+    for (final path in [
+      '/detail/summer-letter',
+      '/discover',
+      '/profile',
+      '/play/summer-letter/summer-letter-01',
+    ]) {
+      router.go(path);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull, reason: path);
+    }
+    router.go('/detail/missing-work');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看详情'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('phone navigation and library tabs work at narrow width', (
     tester,
   ) async {
@@ -12,18 +106,43 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(const ProviderScope(child: ReeloApp()));
+    await tester.pumpWidget(
+      ProviderScope(overrides: [_demoCatalog], child: const ReeloApp()),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('好戏，即刻入场。'), findsOneWidget);
+    expect(find.text('夏风有信'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('雨夜回声'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看详情').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('选集'), findsOneWidget);
+    expect(find.text('雨夜回声'), findsWidgets);
+    expect(find.text('片库'), findsNothing);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('发现'));
     await tester.pumpAndSettle();
-    expect(find.text('下一场好戏，即将相遇'), findsOneWidget);
+    expect(find.text('全部短剧'), findsOneWidget);
+    final sweetGenre = find.text('甜宠').first;
+    expect(sweetGenre, findsOneWidget);
+    expect(
+      tester.widget<Text>(sweetGenre).style?.color,
+      const Color(0xFFCAC9D2),
+    );
+    await tester.tap(sweetGenre);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(sweetGenre).style?.color, Colors.white);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('片库'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('观看历史'));
     await tester.pumpAndSettle();
     expect(find.text('还没有观看记录'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     expect(find.text('欢迎来到 Reelo'), findsOneWidget);
@@ -33,22 +152,329 @@ void main() {
   testWidgets('television navigation responds to directional keys and enter', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+    for (final size in [const Size(1280, 720), const Size(1920, 1080)]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [_demoCatalog, televisionProvider.overrideWithValue(true)],
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('发现'), findsWidgets);
+      expect(find.text('全部短剧'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  });
+
+  testWidgets('tablet layout keeps content and floating navigation visible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1024, 768);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [televisionProvider.overrideWithValue(true)],
-        child: const ReeloApp(),
-      ),
+      ProviderScope(overrides: [_demoCatalog], child: const ReeloApp()),
     );
     await tester.pumpAndSettle();
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(find.text('下一场好戏，即将相遇'), findsOneWidget);
+    expect(find.text('夏风有信'), findsWidgets);
+    expect(find.text('首页'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('catalog errors are distinct from empty results', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        catalogRepositoryProvider.overrideWithValue(
+          _FailingCatalogRepository(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发现'));
+    await tester.pumpAndSettle();
+    expect(find.text('内容加载失败'), findsOneWidget);
+    expect(find.text('没有找到相关短剧'), findsNothing);
+
+    await tester.tap(find.text('片库'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有收藏的短剧'), findsOneWidget);
+
+    container.read(routerProvider).go('/detail/failing-work');
+    await tester.pumpAndSettle();
+    expect(find.text('读取短剧信息失败，请返回后重试。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('storage read errors are visible and recoverable', (
+    tester,
+  ) async {
+    const channel = MethodChannel('reelo.storage.widget-read-failure-test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var allowRead = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readState' && !allowRead) {
+        throw PlatformException(code: 'storage_unavailable');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(
+          () => LibraryController(store: LocalStateStore(channel: channel)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'), findsOneWidget);
+
+    allowRead = true;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('player restores progress after library hydration', (
+    tester,
+  ) async {
+    const channel = MethodChannel('reelo.storage.player-hydration-test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final readStarted = Completer<void>();
+    final releaseRead = Completer<void>();
+    var failWritesOnDispose = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readState') {
+        readStarted.complete();
+        await releaseRead.future;
+        return jsonEncode({
+          'schemaVersion': 1,
+          'favoriteWorkIds': [],
+          'progress': [
+            {
+              'workId': 'summer-letter',
+              'episodeId': 'summer-letter-01',
+              'positionMs': 30000,
+              'durationMs': 45000,
+              'updatedAt': '2026-12-11T10:00:00.000',
+            },
+          ],
+        });
+      }
+      if (call.method == 'writeState' && failWritesOnDispose) {
+        throw PlatformException(code: 'storage_unavailable');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(
+          () => LibraryController(store: LocalStateStore(channel: channel)),
+        ),
+        playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pump();
+    await readStarted.future;
+    container.read(routerProvider).go('/play/summer-letter/summer-letter-01');
+    await tester.pump();
+    expect(find.byType(Slider), findsNothing);
+
+    releaseRead.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('第 1 集 · 海风吹来的重逢'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 30000);
+    failWritesOnDispose = true;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('direct player and detail links have working back actions', (
+    tester,
+  ) async {
+    const channel = MethodChannel('reelo.storage.direct-link-test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => '');
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(
+          () => LibraryController(store: LocalStateStore(channel: channel)),
+        ),
+        playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    final router = container.read(routerProvider);
+    router.go('/play/summer-letter/summer-letter-01');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(find.byType(Slider)).max, 45000);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('选集'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('查看详情'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline watch path saves favorite and viewing history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    const channel = MethodChannel('reelo.storage.watch-path-test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(
+          () => LibraryController(store: LocalStateStore(channel: channel)),
+        ),
+        playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('选集'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('收藏'));
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('已收藏'), findsOneWidget);
+
+    await tester.tap(find.text('开始观看'));
+    await tester.pumpAndSettle();
+    expect(find.text('模拟播放预览'), findsOneWidget);
+    expect(find.text('第 1 集 · 海风吹来的重逢'), findsOneWidget);
+    expect(find.byType(Slider).hitTestable(), findsOneWidget);
+    expect(find.byTooltip('暂停').hitTestable(), findsOneWidget);
+
+    await tester.drag(find.byType(Slider), const Offset(90, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.pause_circle_filled_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithIcon(IconButton, Icons.play_circle_fill_rounded),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byIcon(Icons.skip_next_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('选集'), findsOneWidget);
+
+    expect(find.text('片库'), findsNothing);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('片库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的收藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('夏风有信'), findsWidgets);
+
+    await tester.tap(find.text('观看历史'));
+    await tester.pumpAndSettle();
+    expect(find.text('夏风有信'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+}
+
+class _FailingCatalogRepository extends DemoCatalogRepository {
+  @override
+  Future<Work?> findWork(String workId) async {
+    throw StateError('catalog unavailable');
+  }
+
+  @override
+  Future<List<Work>> byGenre(String genre) async {
+    throw StateError('catalog unavailable');
+  }
+
+  @override
+  Future<List<Work>> featured() async {
+    throw StateError('catalog unavailable');
+  }
 }

@@ -1,0 +1,184 @@
+{
+  "license_information": "https://www.pexels.com/license/",
+  "usage": "虚构短剧的场景及人物氛围图",
+  "images": [
+    {
+      "file": "assets/artwork/summer-feature.webp",
+      "drama": "summer",
+      "use": "推荐 · 手机",
+      "pixels": [
+        880,
+        1100
+      ],
+      "crop_anchor": [
+        0.52,
+        0.17
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/5530577/",
+      "original": "https://images.pexels.com/photos/5530577/pexels-photo-5530577.jpeg",
+      "bytes": 70730,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "55e2abd24d8427a6228d7675fead2e40de3d2bfcc728bf64f7439aa1729bf74d"
+    },
+    {
+      "file": "assets/artwork/summer-wide.webp",
+      "drama": "summer",
+      "use": "推荐 · 宽屏",
+      "pixels": [
+        1600,
+        900
+      ],
+      "crop_anchor": [
+        0.52,
+        0.35
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/5530633/",
+      "original": "https://images.pexels.com/photos/5530633/pexels-photo-5530633.jpeg",
+      "bytes": 69786,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "880899a5eee4e3f14ca220230c495adc9a8dcede32d1185428ad4c3f77fe7399"
+    },
+    {
+      "file": "assets/artwork/summer-poster.webp",
+      "drama": "summer",
+      "use": "详情与海报",
+      "pixels": [
+        680,
+        1020
+      ],
+      "crop_anchor": [
+        0.71,
+        0.37
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/5530634/",
+      "original": "https://images.pexels.com/photos/5530634/pexels-photo-5530634.jpeg",
+      "bytes": 109818,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "a65fb13d6fae7ba85f67dcb1be7b526b6dd0e4bcbee19300c4e67116ac8d750e"
+    },
+    {
+      "file": "assets/artwork/rain-feature.webp",
+      "drama": "rain",
+      "use": "推荐 · 手机",
+      "pixels": [
+        880,
+        1100
+      ],
+      "crop_anchor": [
+        0.46,
+        0.25
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/8412392/",
+      "original": "https://images.pexels.com/photos/8412392/pexels-photo-8412392.jpeg",
+      "bytes": 47084,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "ccc67eb97b31e0345b2317e66c8aba727a5345c4c2650fc35735954b176de3ce"
+    },
+    {
+      "file": "assets/artwork/rain-wide.webp",
+      "drama": "rain",
+      "use": "推荐 · 宽屏",
+      "pixels": [
+        1600,
+        900
+      ],
+      "crop_anchor": [
+        0.22,
+        0.26
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/8412391/",
+      "original": "https://images.pexels.com/photos/8412391/pexels-photo-8412391.jpeg",
+      "bytes": 69068,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "9da45705423b1b26856defda29530380d0e5a1405e3ff2d4f08e5d491d369b91"
+    },
+    {
+      "file": "assets/artwork/rain-poster.webp",
+      "drama": "rain",
+      "use": "详情与海报",
+      "pixels": [
+        680,
+        1020
+      ],
+      "crop_anchor": [
+        0.52,
+        0.28
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/8412402/",
+      "original": "https://images.pexels.com/photos/8412402/pexels-photo-8412402.jpeg",
+      "bytes": 44292,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "7e1eb1ff2d823511e278b4f19c8022d4e803e9aef457fd6e5b9fc5862cb1a03a"
+    },
+    {
+      "file": "assets/artwork/city-feature.webp",
+      "drama": "city",
+      "use": "推荐 · 手机",
+      "pixels": [
+        880,
+        1100
+      ],
+      "crop_anchor": [
+        0.57,
+        0.21
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/7642129/",
+      "original": "https://images.pexels.com/photos/7642129/pexels-photo-7642129.jpeg",
+      "bytes": 42518,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "5b1ce228110b43a2b2ad950a800d99d1b56394a0de9aefdf6dbe77c0e7363b63"
+    },
+    {
+      "file": "assets/artwork/city-wide.webp",
+      "drama": "city",
+      "use": "推荐 · 宽屏",
+      "pixels": [
+        1600,
+        900
+      ],
+      "crop_anchor": [
+        0.62,
+        0.48
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/7642122/",
+      "original": "https://images.pexels.com/photos/7642122/pexels-photo-7642122.jpeg",
+      "bytes": 65410,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "555fb7b70c295ece82b905d9ce461652e1a53f3cbea5d04354eb4eadc5d74269"
+    },
+    {
+      "file": "assets/artwork/city-poster.webp",
+      "drama": "city",
+      "use": "详情与海报",
+      "pixels": [
+        680,
+        1020
+      ],
+      "crop_anchor": [
+        0.53,
+        0.3
+      ],
+      "provider": "Pexels",
+      "source": "https://www.pexels.com/photo/7642127/",
+      "original": "https://images.pexels.com/photos/7642127/pexels-photo-7642127.jpeg",
+      "bytes": 38490,
+      "credit_status": "来源已记录；Pexels 许可说明商业使用无需署名；摄影师姓名未另行收录。",
+      "sha256": "7055138b8fc9ccf46b3b7dc254e018773f7eb50d5762ed1e92ea4a23e5aa316b"
+    }
+  ],
+  "license": "Pexels License",
+  "verified_on": "2026-12-13",
+  "license_evidence": [
+    "https://www.pexels.com/license/",
+    "https://help.pexels.com/hc/en-us/articles/360042295214-Can-I-use-the-photos-and-videos-for-a-commercial-project"
+  ],
+  "usage_notes": "V4 场景氛围图用于虚构短剧界面演示。保留原始来源；照片中人物不代表剧中角色，也不构成对 Reelo 的代言。Pexels 允许商业项目使用且无需署名，摄影师姓名仍按来源页面待补充。"
+}

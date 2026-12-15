@@ -1,0 +1,89 @@
+name: Reelo build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '.trellis/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reelo-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      FLUTTER_ROOT: D:\flutter-ohos
+      PUB_CACHE: ${{ github.workspace }}\.tmp\pub-cache
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check package tooling and assets
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B -m unittest tool.test_reelo_hap -v
+          python -B tool/verify_demo_media.py
+      - name: Fetch pinned Flutter for HarmonyOS
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = (Get-Content -Raw toolchain.json | ConvertFrom-Json).flutter
+          git config --global core.longpaths true
+          git init $env:FLUTTER_ROOT
+          git -C $env:FLUTTER_ROOT remote add origin $sdk.repository
+          git -C $env:FLUTTER_ROOT fetch --depth=1 origin $sdk.revision
+          git -C $env:FLUTTER_ROOT checkout --detach $sdk.revision
+          git -C $env:FLUTTER_ROOT tag $sdk.version
+          "$env:FLUTTER_ROOT\bin" >> $env:GITHUB_PATH
+      - name: Restore Flutter dependencies
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          flutter --version
+          flutter pub get --enforce-lockfile
+      - name: Check Dart and run regression tests
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-pub --fatal-infos
+          flutter test --no-pub --reporter expanded
+      - name: Build Web preview
+        run: flutter build web --no-pub --no-web-resources-cdn --dart-define=REELO_SOURCE_PROXY=http://127.0.0.1:8767/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reelo-web
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2
+        with:
+          version: '26.0.1.450'
+          cache: true
+      - name: Build and inspect ARM64 release packages
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:DEVECO_STUDIO_HOME = Split-Path $env:HOS_SDK_HOME
+          Get-ChildItem $env:DEVECO_STUDIO_HOME, "$env:DEVECO_STUDIO_HOME\tool", "$env:DEVECO_STUDIO_HOME\bin" -Name
+          flutter precache --ohos
+          python -B tool/reelo_hap.py --unsigned
+          python -B tool/reelo_hap.py --unsigned --app-pack
+          Get-FileHash build/ohos/hap/*.hap, build/ohos/app/*.app | ForEach-Object {
+            "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))"
+          } | Set-Content build/ohos/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reelo-ohos-unsigned
+          path: |
+            build/ohos/hap/*.hap
+            build/ohos/app/*.app
+            build/ohos/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

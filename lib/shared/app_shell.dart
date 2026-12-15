@@ -1,18 +1,24 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/providers.dart';
 import '../core/theme.dart';
+import 'cover_light.dart';
+
+export 'cover_light.dart';
 
 const _destinations = [
-  (path: '/', label: '首页', icon: Icons.home_rounded),
-  (path: '/discover', label: '发现', icon: Icons.explore_rounded),
-  (path: '/library', label: '片库', icon: Icons.bookmark_rounded),
-  (path: '/profile', label: '我的', icon: Icons.person_rounded),
+  (path: '/', label: '首页', icon: Icons.home_outlined),
+  (path: '/discover', label: '发现', icon: Icons.explore_outlined),
+  (path: '/library', label: '片库', icon: Icons.bookmarks_outlined),
+  (path: '/profile', label: '我的', icon: Icons.person_outline_rounded),
 ];
 
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({
     super.key,
     required this.location,
@@ -25,100 +31,337 @@ class AppShell extends StatelessWidget {
   final Widget child;
 
   @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell> {
+  final _navigationNodes = {
+    for (final item in _destinations)
+      item.path: FocusNode(debugLabel: item.label),
+  };
+  Color _coverLight = reeloAccent;
+  bool _libraryNoticeDismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusDestination();
+  }
+
+  @override
+  void didUpdateWidget(AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.television ||
+        (oldWidget.location != widget.location &&
+            _navigationNodes.containsKey(oldWidget.location))) {
+      _focusDestination();
+    }
+  }
+
+  void _focusDestination() {
+    if (!widget.television) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.television) {
+        _navigationNodes[widget.location]?.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final node in _navigationNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final navigation = FocusTraversalGroup(
-      policy: ReadingOrderTraversalPolicy(),
-      child: Row(
-        children: [
-          for (final destination in _destinations)
-            Expanded(
-              child: _NavigationButton(
-                label: destination.label,
-                icon: destination.icon,
-                selected: location == destination.path,
-                television: television,
-                autofocus: television && destination.path == '/',
-                onPressed: () => context.go(destination.path),
+    final libraryHydration = ref.watch(libraryHydrationProvider);
+    final libraryNotice = _buildLibraryNotice(libraryHydration);
+    final location = widget.location;
+    final television = widget.television;
+    final child = NotificationListener<CoverLightChanged>(
+      onNotification: (event) {
+        if (_coverLight != event.color) {
+          setState(() => _coverLight = event.color);
+        }
+        return true;
+      },
+      child: widget.child,
+    );
+    final surface = Theme.of(context).scaffoldBackgroundColor;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final tint = location == '/' ? _coverLight : reeloAccent;
+    final showDock = _destinations.any((item) => item.path == location);
+    final navigation = Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousFocusIntent(),
+        SingleActivator(LogicalKeyboardKey.arrowRight): NextFocusIntent(),
+      },
+      child: FocusTraversalGroup(
+        policy: ReadingOrderTraversalPolicy(),
+        child: Row(
+          children: [
+            for (final destination in _destinations)
+              Expanded(
+                child: _NavigationButton(
+                  label: destination.label,
+                  icon: destination.icon,
+                  selected: location == destination.path,
+                  television: television,
+                  focusNode: television
+                      ? _navigationNodes[destination.path]
+                      : null,
+                  onPressed: () => context.go(destination.path),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
 
-    return Scaffold(
+    final scaffold = Scaffold(
       body: SafeArea(
-        child: television
-            ? Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 24, 32, 12),
-                    child: Wrap(
-                      spacing: 40,
-                      runSpacing: 16,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+        child: Column(
+          children: [
+            if (libraryNotice != null) libraryNotice,
+            Expanded(
+              child: television
+                  ? Column(
                       children: [
-                        const ReeloWordmark(),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 520),
-                          child: navigation,
+                        if (showDock)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(32, 24, 32, 12),
+                            child: Wrap(
+                              spacing: 40,
+                              runSpacing: 16,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const ReeloWordmark(),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 520,
+                                  ),
+                                  child: navigation,
+                                ),
+                              ],
+                            ),
+                          ),
+                        Expanded(
+                          child: Focus(
+                            canRequestFocus: false,
+                            onFocusChange: (focused) {
+                              // An incoming tab's route can claim focus after
+                              // its transition. Keep actual content focus intact.
+                              if (focused &&
+                                  showDock &&
+                                  FocusManager.instance.primaryFocus
+                                      is FocusScopeNode) {
+                                _focusDestination();
+                              }
+                            },
+                            child: child,
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-                  Expanded(child: child),
-                ],
-              )
-            : Stack(
-                children: [
-                  Positioned.fill(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 110),
-                      child: child,
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(30),
-                            boxShadow: [
-                              BoxShadow(
-                                color: reeloAccent.withValues(alpha: 0.16),
-                                blurRadius: 52,
-                                spreadRadius: 4,
-                                offset: const Offset(0, 12),
-                              ),
-                            ],
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(30),
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
+                    )
+                  : Stack(
+                      children: [
+                        Positioned.fill(child: child),
+                        if (showDock)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 108,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: reeloSurface.withValues(alpha: 0.9),
-                                  borderRadius: BorderRadius.circular(30),
-                                  border: Border.all(
-                                    color: Colors.white.withValues(alpha: 0.1),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      surface.withValues(alpha: 0),
+                                      surface.withValues(alpha: 0.94),
+                                    ],
                                   ),
                                 ),
-                                child: navigation,
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        if (showDock)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 14),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 370,
+                                ),
+                                child: AnimatedContainer(
+                                  duration:
+                                      MediaQuery.disableAnimationsOf(context)
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 340),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(32),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: tint.withValues(
+                                          alpha: dark ? 0.31 : 0.19,
+                                        ),
+                                        blurRadius: 38,
+                                        spreadRadius: 1,
+                                        offset: const Offset(-24, 9),
+                                      ),
+                                      BoxShadow(
+                                        color: Color.lerp(
+                                          tint,
+                                          surface,
+                                          .38,
+                                        )!.withValues(alpha: .20),
+                                        blurRadius: 30,
+                                        offset: const Offset(30, 10),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(32),
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(
+                                        sigmaX: 24,
+                                        sigmaY: 24,
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: [
+                                              (dark
+                                                      ? const Color(0xFF2A2D35)
+                                                      : Colors.white)
+                                                  .withValues(alpha: .84),
+                                              (dark
+                                                      ? const Color(0xFF15171D)
+                                                      : const Color(0xFFF8F8FA))
+                                                  .withValues(alpha: .90),
+                                            ],
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            32,
+                                          ),
+                                          border: Border.all(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.13,
+                                            ),
+                                          ),
+                                        ),
+                                        child: navigation,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
+            ),
+          ],
+        ),
       ),
     );
+    if (!television) {
+      final theme = Theme.of(context);
+      // The dock lives in the body stack, outside Scaffold's inset calculation.
+      return Theme(
+        data: showDock
+            ? theme.copyWith(
+                snackBarTheme: theme.snackBarTheme.copyWith(
+                  behavior: SnackBarBehavior.floating,
+                  insetPadding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                ),
+              )
+            : theme,
+        child: scaffold,
+      );
+    }
+    final router = GoRouter.of(context);
+    return MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(navigationMode: NavigationMode.directional),
+      child: PopScope(
+        canPop: location == '/',
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop || location == '/') return;
+          final segments = Uri.parse(location).pathSegments;
+          if (segments.length == 3 && segments.first == 'play') {
+            router.go('/detail/${Uri.encodeComponent(segments[1])}');
+          } else {
+            router.go('/');
+          }
+        },
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape):
+                router.routerDelegate.popRoute,
+            const SingleActivator(LogicalKeyboardKey.goBack):
+                router.routerDelegate.popRoute,
+            const SingleActivator(LogicalKeyboardKey.browserBack):
+                router.routerDelegate.popRoute,
+          },
+          child: scaffold,
+        ),
+      ),
+    );
+  }
+
+  Widget? _buildLibraryNotice(AsyncValue<bool> hydration) {
+    if (_libraryNoticeDismissed) return null;
+    if (hydration.hasError) {
+      return MaterialBanner(
+        content: const Text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'),
+        actions: [
+          TextButton(onPressed: _dismissLibraryNotice, child: const Text('关闭')),
+          TextButton(
+            onPressed: _retryLibraryHydration,
+            child: const Text('重试'),
+          ),
+        ],
+      );
+    }
+    if (hydration.asData?.value == true) {
+      return MaterialBanner(
+        content: const Text('本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。'),
+        actions: [
+          TextButton(
+            onPressed: _dismissLibraryNotice,
+            child: const Text('知道了'),
+          ),
+        ],
+      );
+    }
+    return null;
+  }
+
+  void _dismissLibraryNotice() {
+    setState(() => _libraryNoticeDismissed = true);
+  }
+
+  Future<void> _retryLibraryHydration() async {
+    try {
+      await ref.read(libraryProvider.notifier).retryHydration();
+    } catch (_) {
+      // The refreshed provider keeps the retry banner visible on failure.
+    }
+    if (mounted) ref.invalidate(libraryHydrationProvider);
   }
 }
 
@@ -127,14 +370,30 @@ class ReeloWordmark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Text(
-      'Reelo',
-      style: TextStyle(
-        fontSize: 32,
-        fontWeight: FontWeight.w900,
-        letterSpacing: -1.5,
-        color: reeloAccent,
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          'Reelo',
+          style: TextStyle(
+            fontSize: 29,
+            height: 1.1,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -1.4,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        Container(
+          width: 6,
+          height: 6,
+          margin: const EdgeInsets.only(left: 3, bottom: 5),
+          decoration: const BoxDecoration(
+            color: reeloAccent,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -145,7 +404,7 @@ class _NavigationButton extends StatelessWidget {
     required this.icon,
     required this.selected,
     required this.television,
-    required this.autofocus,
+    required this.focusNode,
     required this.onPressed,
   });
 
@@ -153,33 +412,42 @@ class _NavigationButton extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final bool television;
-  final bool autofocus;
+  final FocusNode? focusNode;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     return Semantics(
       selected: selected,
       child: TextButton(
-        autofocus: autofocus,
+        focusNode: focusNode,
         onPressed: onPressed,
         style: ButtonStyle(
-          padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 50)),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 4, vertical: television ? 9 : 5),
           ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
           ),
           foregroundColor: WidgetStatePropertyAll(
-            selected ? Colors.white : const Color(0xFFA8A9B8),
+            selected
+                ? colors.onSurface
+                : dark
+                ? const Color(0xFFAEB2BE)
+                : const Color(0xFF626674),
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.focused)) return reeloAccent;
-            return selected ? reeloAccent.withValues(alpha: 0.18) : null;
+            if (states.contains(WidgetState.focused)) {
+              return reeloAccent.withValues(alpha: .33);
+            }
+            return selected ? colors.onSurface.withValues(alpha: 0.065) : null;
           }),
           side: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.focused)
-                ? const BorderSide(color: Colors.white, width: 2)
+                ? BorderSide(color: colors.onSurface, width: 2)
                 : BorderSide.none;
           }),
         ),
@@ -188,9 +456,15 @@ class _NavigationButton extends StatelessWidget {
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, color: selected ? reeloAccent : null, size: 24),
-                  const SizedBox(height: 4),
-                  Text(label, style: const TextStyle(fontSize: 12)),
+                  Icon(icon, color: selected ? reeloAccent : null, size: 21),
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ],
               ),
       ),
