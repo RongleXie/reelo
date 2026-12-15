@@ -21,6 +21,10 @@ jobs:
     timeout-minutes: 45
     env:
       FLUTTER_ROOT: D:\flutter-ohos
+      HOS_SDK_HOME: D:\command-line-tools\sdk
+      DEVECO_SDK_HOME: D:\command-line-tools\sdk
+      DEVECO_STUDIO_HOME: D:\command-line-tools
+      SDK_SHA256: f06c201322dbfc8219ef845ee357ccff7cdda3c183b441cb1314aed42684697d
       PUB_CACHE: ${{ github.workspace }}\.tmp\pub-cache
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
       PYTHONUTF8: '1'
@@ -44,10 +48,33 @@ jobs:
           git -C $env:FLUTTER_ROOT checkout --detach $sdk.revision
           git -C $env:FLUTTER_ROOT tag $sdk.version
           "$env:FLUTTER_ROOT\bin" >> $env:GITHUB_PATH
-      - uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2
+      - uses: actions/cache/restore@v4
+        id: sdk
         with:
-          version: '26.0.1.450'
-          cache: true
+          path: D:\ohos.zip
+          key: ohos-windows-${{ env.SDK_SHA256 }}
+      - name: Download HarmonyOS CLI 26.0.1.450
+        if: steps.sdk.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450/ohos-sdk-windows-amd64.zip
+          curl -fsSL --retry 3 -o /d/ohos.aa "$url.aa"
+          curl -fsSL --retry 3 -o /d/ohos.ab "$url.ab"
+          cat /d/ohos.aa /d/ohos.ab > /d/ohos.zip
+          rm /d/ohos.aa /d/ohos.ab
+      - name: Verify and extract HarmonyOS CLI
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ((Get-FileHash D:\ohos.zip).Hash -ne $env:SDK_SHA256) { throw 'SDK checksum mismatch' }
+          7z x D:\ohos.zip -oD:\ -y -bso0
+          "$env:DEVECO_STUDIO_HOME\bin" >> $env:GITHUB_PATH
+          "$env:DEVECO_STUDIO_HOME\tool\node" >> $env:GITHUB_PATH
+      - uses: actions/cache/save@v4
+        if: steps.sdk.outputs.cache-hit != 'true'
+        with:
+          path: D:\ohos.zip
+          key: ohos-windows-${{ env.SDK_SHA256 }}
       - name: Restore Flutter dependencies
         id: restore
         run: |
@@ -77,7 +104,6 @@ jobs:
         if: '!cancelled() && steps.restore.outcome == ''success'''
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $env:DEVECO_STUDIO_HOME = Split-Path $env:HOS_SDK_HOME
           python -B tool/reelo_hap.py --unsigned
           python -B tool/reelo_hap.py --unsigned --app-pack
           Get-FileHash build/ohos/hap/*.hap, build/ohos/app/*.app | ForEach-Object {
