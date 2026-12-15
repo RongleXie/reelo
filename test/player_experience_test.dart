@@ -505,6 +505,88 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('paused rewind to zero survives reopening the library', (
+    tester,
+  ) async {
+    setupPlayer();
+    String? persisted;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+          call,
+        ) async {
+          if (call.method == 'readState') return persisted;
+          if (call.method == 'writeState') persisted = call.arguments as String;
+          return null;
+        });
+    await open(tester);
+    await backend.opened.single.seek(const Duration(seconds: 21));
+    await tester.pump();
+    await tester.tap(find.byTooltip('暂停'));
+    await tester.pumpAndSettle();
+    expect(persisted, contains('"positionMs":21000'));
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    final reopened = ProviderContainer();
+    addTearDown(reopened.dispose);
+    final library = await reopened
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
+    final saved = library.progressByWorkId['summer-letter']!;
+    expect(saved.position, Duration.zero);
+    expect(saved.duration, const Duration(seconds: 45));
+    expect(saved.episodeId, 'summer-letter-01');
+  });
+
+  testWidgets('explicit rewind replaces unflushed progress on exit', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester);
+    await backend.opened.single.seek(const Duration(seconds: 3));
+    await tester.pump();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    final saved = await container
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
+    expect(saved.progressByWorkId['summer-letter']!.position, Duration.zero);
+  });
+
+  testWidgets('transient zero and failed or abandoned rewinds keep progress', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    const previous = Duration(seconds: 18);
+    await session.seek(previous);
+    await tester.pump();
+    await session.seek(Duration.zero);
+    await tester.pump();
+    final library = container.read(libraryProvider.notifier);
+    final saved = await library.savedSnapshot();
+    expect(saved.progressByWorkId['summer-letter']!.position, previous);
+    await session.seek(previous);
+    await tester.pump();
+    session.replaySeek = Completer<void>();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
+    session.replaySeek!.completeError(PlatformException(code: 'seek_failed'));
+    await tester.pump();
+    expect(find.text('进度调整失败，请重试'), findsOneWidget);
+    session.replaySeek = Completer<void>();
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    session.replaySeek!.complete();
+    await tester.pump();
+    final restored = await library.savedSnapshot();
+    expect(restored.progressByWorkId['summer-letter']!.position, previous);
+  });
+
   testWidgets('narrow preview shows the first row and a single play state', (
     tester,
   ) async {
@@ -1431,6 +1513,13 @@ void main() {
           .go('/play/summer-letter/summer-letter-01?start=0');
       await tester.pumpAndSettle();
       expect(backend.opened.last.position, Duration.zero);
+      final snapshot = await container
+          .read(libraryProvider.notifier)
+          .savedSnapshot();
+      expect(
+        snapshot.progressByWorkId['summer-letter']!.position,
+        Duration.zero,
+      );
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
       expect(backend.opened.last.currentEvent.status, PlayerStatus.paused);

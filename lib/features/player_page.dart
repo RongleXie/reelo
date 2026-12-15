@@ -298,8 +298,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         unawaited(_preloader?.prepareAsset(episodes[next].assetId));
       }
     }
-    // Media preparation can report zeroes before a pending resume seek completes.
-    if ((playing || finished || event.status == PlayerStatus.paused) &&
+    // Only an explicit restart may replace saved progress on a zero-time play event.
+    if (playing && _fromStart && event.position == Duration.zero) {
+      _saveRestart(event);
+    } else if ((playing || finished || event.status == PlayerStatus.paused) &&
         event.position > Duration.zero) {
       _fromStart = false;
       _checkpoint = event;
@@ -384,6 +386,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _flushProgress();
     _closeSession().ignore();
     super.dispose();
+  }
+
+  void _saveRestart(PlaybackEvent event) {
+    _fromStart = false;
+    _checkpoint = event;
+    _flushProgress();
   }
 
   void _flushProgress() {
@@ -1298,8 +1306,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> _seekTo(double value) async {
     final session = _session;
     if (session == null) return;
+    final target = Duration(milliseconds: value.round());
     try {
-      await session.seek(Duration(milliseconds: value.round()));
+      await session.seek(target);
+      if (mounted &&
+          session == _session &&
+          target == Duration.zero &&
+          session.position == Duration.zero) {
+        _saveRestart(session.currentEvent);
+      }
     } catch (_) {
       if (mounted && session == _session) _notify('进度调整失败，请重试');
     } finally {
