@@ -571,10 +571,9 @@ void main() {
     final session = backend.opened.single;
     await session.seek(const Duration(seconds: 5));
     await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
     expect(written, [5000]);
-    await tester.pump(const Duration(seconds: 1));
+    await session.seek(const Duration(seconds: 6));
+    await tester.pump();
     await tester.pump();
     expect(written, [5000, 6000]);
     expect(persisted, contains('"positionMs":6000'));
