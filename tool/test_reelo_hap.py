@@ -192,7 +192,19 @@ class VerifyAppPackTests(unittest.TestCase):
         )
         with patch.object(reelo_hap.subprocess, 'run', return_value=failure):
             with self.assertRaisesRegex(ValueError, 'assembleApp failed.*App Pack build error'):
-                reelo_hap.run_assembly(Path('hvigorw'), Path('studio'), Path('host'), {}, True, True)
+                reelo_hap.run_assembly(Path('hvigorw'), Path('studio'), Path('host'), {}, False, True)
+
+    def test_signed_job_hides_subprocess_output_on_failure(self):
+        failure = reelo_hap.subprocess.CompletedProcess(
+            ['hvigorw', 'assembleApp'], 1, stdout=b'private input', stderr=b'private error'
+        )
+        with (
+            patch.dict(reelo_hap.os.environ, GITHUB_ACTIONS='true'),
+            patch.object(reelo_hap.subprocess, 'run', return_value=failure),
+            self.assertRaisesRegex(ValueError, 'assembleApp failed') as error,
+        ):
+            reelo_hap.run_assembly(Path('hvigorw'), Path('studio'), Path('host'), {}, True, True)
+        self.assertNotIn('private', str(error.exception))
 
     def test_pack_rejects_different_app_binary_before_export(self):
         args = SimpleNamespace(app_pack=True, verify=None, verify_app_pack=None,
