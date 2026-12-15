@@ -405,15 +405,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final event = _checkpoint;
     if (event == null) return;
     _checkpoint = null;
-    _lastSavedPosition = event.position;
     unawaited(_saveProgress(event));
   }
 
   Future<void> _saveProgress(PlaybackEvent event) async {
+    final attempt = _generation;
+    final persist = _persist;
     try {
-      await _persist?.call(event);
+      await persist?.call(event);
+      if (_current(attempt)) {
+        _lastSavedPosition = event.position;
+      }
     } catch (_) {
-      if (mounted) _showStorageFailure(context);
+      if (_current(attempt) && _checkpoint == null) {
+        _checkpoint = event;
+      }
+      if (_current(attempt)) _showStorageFailure(context);
     }
   }
 
