@@ -549,7 +549,7 @@ void main() {
     tester,
   ) async {
     setupPlayer();
-    var writes = 0;
+    final written = <int>[];
     String? persisted;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
@@ -557,11 +557,13 @@ void main() {
         ) async {
           if (call.method == 'readState') return persisted;
           if (call.method == 'writeState') {
-            writes++;
-            if (writes == 1) {
+            final payload = call.arguments as String;
+            final progress = (jsonDecode(payload) as Map)['progress'] as List;
+            written.add((progress.single as Map)['positionMs'] as int);
+            if (written.length == 1) {
               throw PlatformException(code: 'storage_error');
             }
-            persisted = call.arguments as String;
+            persisted = payload;
           }
           return null;
         });
@@ -571,7 +573,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
-    expect(writes, 2);
+    expect(written, [5000]);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(written, [5000, 6000]);
     expect(persisted, contains('"positionMs":6000'));
     final saved = await container.read(libraryProvider.notifier).savedSnapshot();
     expect(saved.progressByWorkId['summer-letter']!.position.inSeconds, 6);
