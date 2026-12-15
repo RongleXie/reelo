@@ -76,13 +76,19 @@ def check_artifact(hap):
             if not archive.getinfo(entry).file_size:
                 raise ValueError(f'Empty package entry: {entry}')
         check_assets(archive)
+        app_digest = hashlib.sha256(archive.read('libs/arm64-v8a/libapp.so')).hexdigest()
     return {'bundle': BUNDLE, 'version': version, 'abi': 'arm64-v8a',
+            'libappSha256': app_digest,
             'mainAbility': module['mainElement'], 'deviceTypes': devices,
             'bytes': hap.stat().st_size, 'sha256': hashlib.sha256(hap.read_bytes()).hexdigest()}
 
 
 def verify_signature(studio, hap):
     java = studio / 'jbr/bin/java.exe'
+    if not java.is_file():
+        java = studio / 'tool/jre/bin/java.exe'
+    if not java.is_file():
+        java = studio / 'jre/bin/java.exe'
     jar = studio / 'sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar'
     with tempfile.TemporaryDirectory(dir=CACHE) as directory:
         work = Path(directory)
@@ -144,6 +150,7 @@ def verify_app_pack(studio, app_pack):
         if device_types(item.get('deviceType')) != module['deviceTypes']:
             raise ValueError('App Pack device types do not match its entry HAP')
     return {'bundle': module['bundle'], 'version': module['version'],
+            'libappSha256': module['libappSha256'],
             'mainAbility': module['mainAbility'], 'deviceTypes': module['deviceTypes'],
             'abi': module['abi'], 'module': modules[0],
             'moduleBytes': module['bytes'], 'moduleSha256': module['sha256'],
@@ -309,6 +316,8 @@ def run_assembly(wrapper, studio, host, env, signed, app_pack):
         result = subprocess.run(command, cwd=host, env=env, capture_output=True)
         output = (result.stdout + result.stderr).decode('utf-8', errors='replace')
     if result.returncode:
+        if signed and os.environ.get('GITHUB_ACTIONS') == 'true':
+            raise ValueError(f'{task} failed. Check the development profile and toolchain.')
         detail = output.strip()[-2400:]
         raise ValueError(f'{task} failed. Check the Flutter SDK, local dependencies and signing configuration. {detail}')
     if app_pack:
@@ -335,7 +344,11 @@ def main():
                       help='Build without the local DevEco signing directory.')
     parser.add_argument('--app-pack', action='store_true',
                         help='Build a HarmonyOS App Pack.')
+    parser.add_argument('--compare-hap', type=Path,
+                        help='Require the App Pack to contain the same ARM64 app as this HAP.')
     args = parser.parse_args()
+    if args.compare_hap and not (args.app_pack or args.verify_app_pack):
+        parser.error('--compare-hap requires an App Pack')
     verifying = args.verify or args.verify_app_pack
     if not args.studio or (not verifying and not args.flutter):
         parser.error('Specify --studio and, for a build, --flutter')
@@ -356,6 +369,10 @@ def verify_and_export(studio, args, hap):
     app_pack = args.app_pack or bool(args.verify_app_pack)
     is_verification = bool(args.verify or args.verify_app_pack)
     report = verify_app_pack(studio, hap) if app_pack else check_artifact(hap)
+    if app_pack and args.compare_hap:
+        standalone = check_artifact(args.compare_hap)
+        if standalone['libappSha256'] != report['libappSha256']:
+            raise ValueError('ARM64 libapp.so differs between HAP and App Pack')
     if not app_pack and not args.unsigned:
         report['profile'] = verify_signature(studio, hap)
         if not is_verification and report['profile'] != 'debug':

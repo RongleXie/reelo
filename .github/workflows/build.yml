@@ -7,12 +7,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      development_signing:
+        description: Sign with the Reelo development profile (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: reelo-build-${{ github.ref }}
+  group: reelo-build-${{ github.ref }}-${{ inputs.development_signing || false }}
   cancel-in-progress: true
 
 jobs:
@@ -28,7 +33,15 @@ jobs:
       PUB_CACHE: ${{ github.workspace }}\.tmp\pub-cache
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
       PYTHONUTF8: '1'
+      SIGNING: ${{ inputs.development_signing && 'signed' || 'unsigned' }}
     steps:
+      - name: Check development signing prerequisites
+        if: inputs.development_signing
+        env:
+          HAS_SIGNING: ${{ secrets.REELO_DEVELOPMENT_SIGNING != '' }}
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Development signing requires main' }
+          if ($env:HAS_SIGNING -ne 'true') { throw 'Configure REELO_DEVELOPMENT_SIGNING first' }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -68,6 +81,10 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if ((Get-FileHash D:\ohos.zip).Hash -ne $env:SDK_SHA256) { throw 'SDK checksum mismatch' }
           7z x D:\ohos.zip -oD:\ -y -bso0
+          if (!(Test-Path "$env:DEVECO_STUDIO_HOME\tool\jre\bin\java.exe") -and
+              !(Test-Path "$env:DEVECO_STUDIO_HOME\jre\bin\java.exe")) {
+            throw 'Missing HarmonyOS CLI Java runtime'
+          }
           "$env:DEVECO_STUDIO_HOME\bin" >> $env:GITHUB_PATH
           "$env:DEVECO_STUDIO_HOME\tool\node" >> $env:GITHUB_PATH
       - uses: actions/cache/save@v4
@@ -76,7 +93,6 @@ jobs:
           path: D:\ohos.zip
           key: ohos-windows-${{ env.SDK_SHA256 }}
       - name: Restore Flutter dependencies
-        id: restore
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           flutter --version
@@ -97,19 +113,35 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Build and inspect ARM64 release packages
+        env:
+          REELO_DEVELOPMENT_SIGNING: ${{ inputs.development_signing && github.ref == 'refs/heads/main' && secrets.REELO_DEVELOPMENT_SIGNING || '' }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -B tool/reelo_hap.py --unsigned
-          python -B tool/reelo_hap.py --unsigned --app-pack
+          $mode = @('--unsigned')
+          $hap = "hap/entry-default-$env:SIGNING.hap"
+          $app = "app/reelo-default-$env:SIGNING.app"
+          try {
+            if ($env:SIGNING -eq 'signed') {
+              python -B tool/prepare_signing.py
+              $mode = @()
+            }
+            Remove-Item Env:REELO_DEVELOPMENT_SIGNING -ErrorAction SilentlyContinue
+            python -B tool/reelo_hap.py @mode
+            python -B tool/reelo_hap.py @mode --app-pack --compare-hap "build/ohos/$hap"
+          } finally {
+            if ($env:SIGNING -eq 'signed' -and (Test-Path -LiteralPath 'ohos/.sign')) {
+              Remove-Item -LiteralPath 'ohos/.sign' -Recurse -Force
+            }
+          }
           Set-Location build/ohos
-          Get-FileHash hap/entry-default-unsigned.hap, app/reelo-default-unsigned.app | ForEach-Object {
+          Get-FileHash $hap, $app | ForEach-Object {
             $relative = [IO.Path]::GetRelativePath($PWD.Path, $_.Path).Replace('\', '/')
             "$($_.Hash.ToLower())  $relative"
           } | Set-Content SHA256SUMS -Encoding ascii
           Get-Content SHA256SUMS >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
-          name: reelo-ohos-unsigned
+          name: reelo-ohos-${{ env.SIGNING }}
           path: |
             build/ohos/hap/*.hap
             build/ohos/app/*.app

@@ -1,4 +1,5 @@
 import json
+from base64 import b64encode
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -9,6 +10,31 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from tool import reelo_hap
+from tool.prepare_signing import restore_signing
+
+
+class SigningConfigTests(unittest.TestCase):
+    def test_restores_files_in_the_runner_directory(self):
+        files = {'certpath': b'cert', 'profile': b'profile', 'storeFile': b'keystore'}
+        material = {field: b64encode(data).decode() for field, data in files.items()}
+        config = {'signingConfigs': [
+            {'name': 'default', 'type': 'HarmonyOS', 'material': material}
+        ]}
+        with tempfile.TemporaryDirectory() as directory:
+            signing = Path(directory) / '.sign'
+            restore_signing(b64encode(json.dumps(config).encode()), signing)
+            result = reelo_hap.read_json(signing / 'sign-config.json5')
+            for field, expected in files.items():
+                path = Path(result['signingConfigs'][0]['material'][field])
+                self.assertEqual(path.parent, signing.resolve())
+                self.assertEqual(path.read_bytes(), expected)
+
+    def test_rejects_missing_signing_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            signing = Path(directory) / '.sign'
+            with self.assertRaises(ValueError):
+                restore_signing(b64encode(b'{"signingConfigs": []}'), signing)
+            self.assertFalse(signing.exists())
 
 
 class VerifyAppPackTests(unittest.TestCase):
@@ -28,6 +54,7 @@ class VerifyAppPackTests(unittest.TestCase):
             'abi': 'arm64-v8a',
             'bytes': 12,
             'sha256': 'module-digest',
+            'libappSha256': 'app-digest',
         }
 
     def make_pack_info(self):
@@ -66,6 +93,7 @@ class VerifyAppPackTests(unittest.TestCase):
         self.assertEqual(report['bundle'], self.app['bundleName'])
         self.assertEqual(report['version'], self.module['version'])
         self.assertEqual(report['module'], 'entry-default.hap')
+        self.assertEqual(report['libappSha256'], 'app-digest')
         self.assertEqual(
             report['moduleSignature'],
             'DevEco Testing Only cloud signing pending',
@@ -166,15 +194,20 @@ class VerifyAppPackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'assembleApp failed.*App Pack build error'):
                 reelo_hap.run_assembly(Path('hvigorw'), Path('studio'), Path('host'), {}, True, True)
 
+    def test_pack_rejects_different_app_binary_before_export(self):
+        args = SimpleNamespace(app_pack=True, verify=None, verify_app_pack=None,
+                               compare_hap=Path('other.hap'), unsigned=True)
+        with (
+            patch.object(reelo_hap, 'verify_app_pack', return_value=self.module),
+            patch.object(reelo_hap, 'check_artifact', return_value={'libappSha256': 'different'}),
+            self.assertRaisesRegex(ValueError, 'libapp.so differs'),
+        ):
+            reelo_hap.verify_and_export(Path('studio'), args, Path('incoming.app'))
+
     def test_app_pack_is_exported_to_project_upload_location(self):
         with tempfile.TemporaryDirectory(dir=reelo_hap.CACHE) as directory:
             root = Path(directory)
             studio = root / 'studio'
-            hvigor = studio / 'tools/hvigor/hvigor'
-            hvigor.mkdir(parents=True)
-            (hvigor / 'package.json').write_text(
-                json.dumps({'version': '6.26.22'}), encoding='utf-8'
-            )
             (root / 'toolchain.json').write_text(
                 json.dumps({'flutter': {'revision': 'test-revision'}}),
                 encoding='utf-8',
@@ -183,7 +216,7 @@ class VerifyAppPackTests(unittest.TestCase):
             source.write_bytes(b'verified app pack')
             digest = reelo_hap.hashlib.sha256(source.read_bytes()).hexdigest()
             args = SimpleNamespace(
-                app_pack=True, verify=None, verify_app_pack=None, unsigned=False
+                app_pack=True, verify=None, verify_app_pack=None, unsigned=False, compare_hap=None
             )
             with (
                 patch.object(reelo_hap, 'ROOT', root),
