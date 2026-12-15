@@ -45,8 +45,24 @@ DevEco 自动签名还需把该密钥库随附的 `material` 文件放入同一�
 ```sh
 gh workflow run build.yml --ref main -f development_signing=true
 gh run list --workflow build.yml
-gh run download RUN_ID -n reelo-ohos-signed -D build/ohos
+gh run watch RUN_ID --exit-status
+gh run download RUN_ID -n reelo-ohos-signed -D build/actions/RUN_ID/reelo-ohos-signed
 ```
+
+在与运行对应的提交上复核。将下列 PowerShell 命令中的 `RUN_ID` 和 DevEco Studio 路径替换为实际值。先对照 Actions 摘要和 `SHA256SUMS` 核对文件，再检查开发签名、Profile 和 App Pack 内的模块。
+
+```powershell
+$studio = 'C:/Program Files/Huawei/DevEco Studio'
+$packages = 'build/actions/RUN_ID/reelo-ohos-signed'
+$hap = "$packages/hap/entry-default-signed.hap"
+$app = "$packages/app/reelo-default-signed.app"
+Get-Content "$packages/SHA256SUMS"
+Get-FileHash $hap, $app -Algorithm SHA256
+python -B tool/reelo_hap.py --studio $studio --verify $hap
+python -B tool/reelo_hap.py --studio $studio --verify-app-pack $app --compare-hap $hap
+```
+
+验签脚本逐字节比对工程与包内资源。`assets/.gitattributes` 按 Windows 运行器的 CRLF 固定文本资源换行。复核早期提交时，可用 `git -c core.autocrlf=true worktree add --detach ../reelo-verify COMMIT_SHA` 在独立目录检出对应源码，并向其中的验签脚本传入制品绝对路径。
 
 ## Web 预览
 
@@ -66,7 +82,7 @@ Web 预览通过本机代理加载真实目录和封面，刷新后内存片库�
 
 2026-12-13 的记录核验了真实推荐、跨页搜索、分类、详情、两集媒体响应、Web 三档六页布局、断网重试及两个浏览器间的片库合并。2026-12-14，SUP-AL90 覆盖安装 955bc943 开发包，已见第 2 集画面、暂停拖动到 01:01 和重启后的续看进度。
 
-2026-12-15，GitHub Actions 首次完整构建通过，已上传 Web 预览和未签名的 ARM64 HAP、App Pack。两集音画、准确续播位置、远程切集、后台恢复、平板、电视和多设备同步待实机验收。内部测试分发仍需完成 AppGallery Connect 上传、云端重签、测试邀请、受邀设备安装与同渠道升级。详见 [Actions 运行记录](https://github.com/RongleXie/reelo/actions/workflows/build.yml)。
+2026-12-15，提交 `4137809` 的 [自动构建](https://github.com/RongleXie/reelo/actions/runs/49503334645) 和 [手动开发签名](https://github.com/RongleXie/reelo/actions/runs/49503651947) 通过。下载后独立验证了 HAP 的 debug Profile、两份制品的 SHA-256 以及 App Pack 内外模块的 ARM64 应用代码。两集音画、准确续播位置、远程切集、后台恢复、平板、电视和多设备同步待实机验收。内部测试分发仍需完成 AppGallery Connect 上传、云端重签、测试邀请、受邀设备安装与同渠道升级。
 
 ## 主要目录
 

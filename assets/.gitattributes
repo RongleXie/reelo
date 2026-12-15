@@ -1,0 +1,4 @@
+# Keep packaged text byte-identical to the Windows signing runner on every checkout.
+*.json text eol=crlf
+*.md text eol=crlf
+*.txt text eol=crlf
