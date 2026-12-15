@@ -314,10 +314,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         event.position > Duration.zero) {
       _fromStart = false;
       _checkpoint = event;
-      if (!playing ||
+      if (!playing || _saveFailed ||
           (event.position - _lastSavedPosition).abs() >=
-              const Duration(seconds: 5) ||
-          _saveFailed) {
+              const Duration(seconds: 5)) {
         _flushProgress();
       }
     }
@@ -408,7 +407,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final event = _checkpoint;
     if (event == null) return;
     _checkpoint = null;
-    _saveFailed = true;
     unawaited(_saveProgress(event));
   }
 
