@@ -11,7 +11,7 @@ const _firstId = '7712756416481610777';
 const _workId = 'hg:$_firstId';
 const _token = 'v1_abcdefgh';
 const _assetId = '$_workId:$_token';
-const _fixtures = '.trellis/tasks/12-13-hongguo-ui-upgrade/research';
+const _fixtures = 'test/fixtures';
 
 String _router(String key, Map<String, Object?> data) {
   final body = jsonEncode({

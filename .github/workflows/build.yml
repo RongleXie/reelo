@@ -79,20 +79,16 @@ jobs:
         id: restore
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $cli = Split-Path $env:HOS_SDK_HOME
-          Get-ChildItem $cli, "$cli\tool", "$cli\bin" -Name
           flutter --version
           flutter precache --ohos
           flutter pub get --enforce-lockfile
       - name: Check Dart and run regression tests
-        id: tests
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           flutter analyze --no-pub --fatal-infos
           flutter test --no-pub --reporter expanded
           dart format --output=none --set-exit-if-changed lib test
       - name: Build Web preview
-        if: '!cancelled() && steps.restore.outcome == ''success'''
         run: flutter build web --no-pub --no-web-resources-cdn --dart-define=REELO_SOURCE_PROXY=http://127.0.0.1:8767/
       - uses: actions/upload-artifact@v4
         with:
@@ -101,14 +97,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Build and inspect ARM64 release packages
-        if: '!cancelled() && steps.restore.outcome == ''success'''
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           python -B tool/reelo_hap.py --unsigned
           python -B tool/reelo_hap.py --unsigned --app-pack
-          Get-FileHash build/ohos/hap/*.hap, build/ohos/app/*.app | ForEach-Object {
-            "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))"
-          } | Set-Content build/ohos/SHA256SUMS
+          Set-Location build/ohos
+          Get-FileHash hap/entry-default-unsigned.hap, app/reelo-default-unsigned.app | ForEach-Object {
+            $relative = [IO.Path]::GetRelativePath($PWD.Path, $_.Path).Replace('\', '/')
+            "$($_.Hash.ToLower())  $relative"
+          } | Set-Content SHA256SUMS -Encoding ascii
+          Get-Content SHA256SUMS >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4
         with:
           name: reelo-ohos-unsigned
