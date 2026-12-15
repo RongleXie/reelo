@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -371,7 +372,15 @@ void main() {
     expect(find.text('收藏与观看进度保存在本机'), findsOneWidget);
     await tap(tester, find.text('关于 Reelo'));
     expect(find.byType(AboutDialog), findsOneWidget);
-    expect(find.text('0.1.0'), findsOneWidget);
+    final app = jsonDecode(
+      File('ohos/AppScope/app.json5').readAsStringSync(),
+    )['app'];
+    final versionName = app['versionName'] as String;
+    expect(
+      File('pubspec.yaml').readAsLinesSync(),
+      contains('version: $versionName+${app['versionCode']}'),
+    );
+    expect(find.text(versionName), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     final original = saved;

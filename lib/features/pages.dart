@@ -1195,7 +1195,7 @@ class ProfilePage extends ConsumerWidget {
                   onTap: () => showAboutDialog(
                     context: context,
                     applicationName: 'Reelo',
-                    applicationVersion: '0.1.0',
+                    applicationVersion: '0.1.1',
                     children: const [Text('面向手机、平板与电视的短剧观看体验。')],
                   ),
                 ),
