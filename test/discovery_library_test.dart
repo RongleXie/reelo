@@ -162,6 +162,114 @@ void main() {
   }
 
   test(
+    'internal upgrade preserves the v1 library across failed write and restart',
+    () async {
+      const demo = 'summer-letter';
+      const remote = 'hg:7714345386122431512';
+      const second = '$remote:v1_second';
+      const demoTime = '2026-12-12T09:00:01.123456Z';
+      const remoteTime = '2026-12-13T10:10:10.456Z';
+      final source = DemoCatalogRepository();
+
+      // Keep the 0.1.0+1 snapshot independent of the current encoder.
+      final baseline = jsonEncode({
+        'schemaVersion': 1,
+        'favoriteWorkIds': [demo, remote],
+        'searchHistory': ['与君朝朝赴明月', '夏风'],
+        'autoPlay': false,
+        'playbackSpeed': 1.5,
+        'compactPosters': true,
+        'lightTheme': true,
+        'progress': [
+          {
+            'workId': demo,
+            'episodeId': 'summer-letter-02',
+            'positionMs': 17000,
+            'durationMs': 45000,
+            'updatedAt': demoTime,
+          },
+          {
+            'workId': remote,
+            'episodeId': second,
+            'positionMs': 61000,
+            'durationMs': 127000,
+            'updatedAt': remoteTime,
+          },
+        ],
+      });
+
+      void checkLibrary(
+        LibrarySnapshot snapshot,
+        int remoteSeconds, {
+        String expectedTime = remoteTime,
+      }) {
+        expect(snapshot.favoriteWorkIds, {demo, remote});
+        expect(snapshot.searchHistory, ['与君朝朝赴明月', '夏风']);
+        expect(snapshot.autoPlay, isFalse);
+        expect(snapshot.playbackSpeed, 1.5);
+        expect(snapshot.compactPosters, isTrue);
+        expect(snapshot.lightTheme, isTrue);
+        expect(snapshot.progressByWorkId, hasLength(2));
+        final legacy = snapshot.progressByWorkId[demo]!;
+        expect(legacy.episodeId, 'summer-letter-02');
+        expect(legacy.position, const Duration(seconds: 17));
+        expect(legacy.duration, const Duration(seconds: 45));
+        expect(legacy.updatedAt.toUtc().toIso8601String(), demoTime);
+        final current = snapshot.progressByWorkId[remote]!;
+        expect(current.episodeId, second);
+        expect(current.position, Duration(seconds: remoteSeconds));
+        expect(current.duration, const Duration(seconds: 127));
+        expect(current.updatedAt.toUtc().toIso8601String(), expectedTime);
+      }
+
+      saved = baseline;
+      var reads = 0;
+      var writes = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'readState') {
+          reads++;
+          return saved;
+        }
+        if (call.method == 'writeState') {
+          if (++writes == 1) throw PlatformException(code: 'storage_error');
+          saved = call.arguments as String;
+        }
+        return null;
+      });
+      final upgraded = create(source).read(libraryProvider.notifier);
+      checkLibrary(await upgraded.savedSnapshot(), 61);
+      expect(reads, 1);
+      expect(writes, 0);
+      Future<void> advance() => upgraded.saveProgress(
+        workId: remote,
+        episodeId: second,
+        position: const Duration(seconds: 74),
+        duration: const Duration(seconds: 127),
+      );
+      await expectLater(advance(), throwsA(isA<PlatformException>()));
+      expect(saved, baseline);
+      checkLibrary(await upgraded.savedSnapshot(), 61);
+      final afterFailure = create(source).read(libraryProvider.notifier);
+      checkLibrary(await afterFailure.savedSnapshot(), 61);
+      expect(reads, 2);
+      await advance();
+      final committed = await upgraded.savedSnapshot();
+      final writtenAt = committed.progressByWorkId[remote]!.updatedAt
+          .toUtc()
+          .toIso8601String();
+      expect(writtenAt, isNot(remoteTime));
+      final restarted = create(source).read(libraryProvider.notifier);
+      checkLibrary(
+        await restarted.savedSnapshot(),
+        74,
+        expectedTime: writtenAt,
+      );
+      expect(reads, 3);
+      expect(writes, 2);
+    },
+  );
+
+  test(
     'schema one preserves unknown duration, preferences and independent history clearing',
     () async {
       saved = jsonEncode({
