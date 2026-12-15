@@ -545,6 +545,37 @@ void main() {
     expect(saved.episodeId, 'summer-letter-01');
   });
 
+  testWidgets('failed automatic checkpoint retries on the next playing event', (
+    tester,
+  ) async {
+    setupPlayer();
+    var writes = 0;
+    String? persisted;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('reelo.storage'), (
+          call,
+        ) async {
+          if (call.method == 'readState') return persisted;
+          if (call.method == 'writeState') {
+            writes++;
+            if (writes == 1) {
+              throw PlatformException(code: 'storage_error');
+            }
+            persisted = call.arguments as String;
+          }
+          return null;
+        });
+    await open(tester);
+    final session = backend.opened.single;
+    await session.seek(const Duration(seconds: 5));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(writes, 2);
+    expect(persisted, contains('"positionMs":6000'));
+    final saved = await container.read(libraryProvider.notifier).savedSnapshot();
+    expect(saved.progressByWorkId['summer-letter']!.position.inSeconds, 6);
+  });
   testWidgets('explicit rewind replaces unflushed progress on exit', (
     tester,
   ) async {
