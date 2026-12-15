@@ -572,12 +572,16 @@ void main() {
     final saved = await library.savedSnapshot();
     expect(saved.progressByWorkId['summer-letter']!.position, previous);
     await session.seek(previous);
-    await tester.pump();
+    await session.pause();
+    await tester.pumpAndSettle();
     session.replaySeek = Completer<void>();
     tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
     session.replaySeek!.completeError(PlatformException(code: 'seek_failed'));
     await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('进度调整失败，请重试'), findsOneWidget);
+    final failed = await library.savedSnapshot();
+    expect(failed.progressByWorkId['summer-letter']!.position, previous);
     session.replaySeek = Completer<void>();
     tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(0);
     await tester.pumpWidget(const SizedBox.shrink());
