@@ -44,18 +44,28 @@ jobs:
           git -C $env:FLUTTER_ROOT checkout --detach $sdk.revision
           git -C $env:FLUTTER_ROOT tag $sdk.version
           "$env:FLUTTER_ROOT\bin" >> $env:GITHUB_PATH
+      - uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2
+        with:
+          version: '26.0.1.450'
+          cache: true
       - name: Restore Flutter dependencies
+        id: restore
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $cli = Split-Path $env:HOS_SDK_HOME
+          Get-ChildItem $cli, "$cli\tool", "$cli\bin" -Name
           flutter --version
+          flutter precache --ohos
           flutter pub get --enforce-lockfile
       - name: Check Dart and run regression tests
+        id: tests
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          dart format --output=none --set-exit-if-changed lib test
           flutter analyze --no-pub --fatal-infos
           flutter test --no-pub --reporter expanded
+          dart format --output=none --set-exit-if-changed lib test
       - name: Build Web preview
+        if: '!cancelled() && steps.restore.outcome == ''success'''
         run: flutter build web --no-pub --no-web-resources-cdn --dart-define=REELO_SOURCE_PROXY=http://127.0.0.1:8767/
       - uses: actions/upload-artifact@v4
         with:
@@ -63,16 +73,11 @@ jobs:
           path: build/web/
           if-no-files-found: error
           retention-days: 7
-      - uses: ErBWs/setup-ohos@4dbb63025116eb6165ceac58a4bf47cbdc5ac721 # v2
-        with:
-          version: '26.0.1.450'
-          cache: true
       - name: Build and inspect ARM64 release packages
+        if: '!cancelled() && steps.restore.outcome == ''success'''
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $env:DEVECO_STUDIO_HOME = Split-Path $env:HOS_SDK_HOME
-          Get-ChildItem $env:DEVECO_STUDIO_HOME, "$env:DEVECO_STUDIO_HOME\tool", "$env:DEVECO_STUDIO_HOME\bin" -Name
-          flutter precache --ohos
           python -B tool/reelo_hap.py --unsigned
           python -B tool/reelo_hap.py --unsigned --app-pack
           Get-FileHash build/ohos/hap/*.hap, build/ohos/app/*.app | ForEach-Object {
