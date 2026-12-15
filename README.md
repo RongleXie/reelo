@@ -36,7 +36,7 @@ gh run download RUN_ID -n reelo-web -D build/web
 
 ## 手动开发签名
 
-在 Actions → Reelo build → Run workflow 选择 main 并勾选 `development_signing`。手动签名需要仓库 Actions Secret `REELO_DEVELOPMENT_SIGNING`。日常推送和 PR 走未签名流程。签名运行会独立校验 HAP 的开发 Profile 与包名，两种构建都会比对 HAP 和 App Pack 内层模块的 ARM64 `libapp.so` 摘要。
+在 Actions → Reelo build → Run workflow 选择 main 并勾选 `development_signing`。手动签名需要仓库 Actions Secret `REELO_DEVELOPMENT_SIGNING`。日常推送和 PR 走未签名流程。签名运行会独立校验 HAP 的开发 Profile 与包名，两种构建都会比对 HAP 和 App Pack 内层模块的 `libapp.so`、`ets/modules.abc` 和 `libflutter.so` 摘要。
 
 该 Secret 存放 UTF-8 JSON 的 Base64 编码。使用可迁移的 DevEco `sign-config.json5` 配置，要求单个 `default` 产品、`HarmonyOS` 类型。在内存中将 `material.certpath`、`profile` 和 `storeFile` 的路径分别替换为证书、Profile 和密钥库文件的 Base64 内容，再编码整个 JSON。仅通过 GitHub Actions Secrets 提供，禁止提交到 Git、日志或制品。运行器会在打包前恢复文件，完成或失败后清理。
 
@@ -63,6 +63,16 @@ python -B tool/reelo_hap.py --studio $studio --verify-app-pack $app --compare-ha
 ```
 
 验签脚本逐字节比对工程与包内资源。`assets/.gitattributes` 按 Windows 运行器的 CRLF 固定文本资源换行。复核早期提交时，可用 `git -c core.autocrlf=true worktree add --detach ../reelo-verify COMMIT_SHA` 在独立目录检出对应源码，并向其中的验签脚本传入制品绝对路径。
+
+## 内测上传准备
+
+复核 Actions 运行编号、提交和文件摘要后，使用上面的 `$studio` 与 `$packages` 将该次运行的 App Pack 放入 DevEco 上传目录。
+
+```powershell
+python -B tool/reelo_hap.py --studio $studio --stage-testing-only $packages
+```
+
+命令校验双包 SHA256SUMS、HAP 的 debug Profile、模块、素材与三份代码摘要。它将不同的旧包备份到 `build/ohos/previous/<旧包摘要>/`，再原子替换 `ohos/build/outputs/default/reelo-default-signed.app`。相同文件重复执行会跳过写入。成功后核对输出的 `sha256` 和 `devEcoUploadFile`，在 DevEco 的 Upload Product 中选择对应文件和 Testing Only。AppGallery Connect 云端重签、邀请、安装与升级另行验收。
 
 ## Web 预览
 

@@ -1,4 +1,4 @@
-"""Build Reelo on GitHub Actions or verify a downloaded HarmonyOS package."""
+"""Build Reelo on GitHub Actions, verify downloads or stage an App Pack for DevEco."""
 
 import argparse
 from contextlib import contextmanager
@@ -22,6 +22,13 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / '.tmp'
 BUNDLE = 'io.github.ronglexie.reelo'
+SIGNED_APP = 'reelo-default-signed.app'
+SIGNED_HAP = 'entry-default-signed.hap'
+CODE_ENTRIES = {
+    'libappSha256': 'libs/arm64-v8a/libapp.so',
+    'arkTsSha256': 'ets/modules.abc',
+    'libflutterSha256': 'libs/arm64-v8a/libflutter.so',
+}
 
 
 def read_json(path):
@@ -72,13 +79,13 @@ def check_artifact(hap):
         if (any(module.get(key) != project[key] for key in ('name', 'type', 'mainElement')) or
                 devices != device_types(project['deviceTypes'])):
             raise ValueError('HAP entry or device types differ from the project')
-        for entry in ('ets/modules.abc', 'libs/arm64-v8a/libapp.so', 'libs/arm64-v8a/libflutter.so'):
+        code = {}
+        for key, entry in CODE_ENTRIES.items():
             if not archive.getinfo(entry).file_size:
                 raise ValueError(f'Empty package entry: {entry}')
+            code[key] = hashlib.sha256(archive.read(entry)).hexdigest()
         check_assets(archive)
-        app_digest = hashlib.sha256(archive.read('libs/arm64-v8a/libapp.so')).hexdigest()
-    return {'bundle': BUNDLE, 'version': version, 'abi': 'arm64-v8a',
-            'libappSha256': app_digest,
+    return {'bundle': BUNDLE, 'version': version, 'abi': 'arm64-v8a', **code,
             'mainAbility': module['mainElement'], 'deviceTypes': devices,
             'bytes': hap.stat().st_size, 'sha256': hashlib.sha256(hap.read_bytes()).hexdigest()}
 
@@ -150,13 +157,60 @@ def verify_app_pack(studio, app_pack):
         if device_types(item.get('deviceType')) != module['deviceTypes']:
             raise ValueError('App Pack device types do not match its entry HAP')
     return {'bundle': module['bundle'], 'version': module['version'],
-            'libappSha256': module['libappSha256'],
+            **{key: module[key] for key in CODE_ENTRIES},
             'mainAbility': module['mainAbility'], 'deviceTypes': module['deviceTypes'],
             'abi': module['abi'], 'module': modules[0],
             'moduleBytes': module['bytes'], 'moduleSha256': module['sha256'],
             'bytes': app_pack.stat().st_size,
             'sha256': hashlib.sha256(app_pack.read_bytes()).hexdigest(),
             'moduleSignature': 'DevEco Testing Only cloud signing pending'}
+
+
+def compare_code(standalone, app_pack):
+    for key, entry in CODE_ENTRIES.items():
+        if standalone[key] != app_pack[key]:
+            raise ValueError(f'{entry} differs between HAP and App Pack')
+
+
+def copy_verified(source, destination, expected):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
+        stage = Path(directory) / destination.name
+        shutil.copyfile(source, stage)
+        if hashlib.sha256(stage.read_bytes()).hexdigest() != expected:
+            raise ValueError('Artifact changed while copying')
+        stage.replace(destination)
+
+
+def stage_testing_only(studio, directory):
+    hap = directory / 'hap' / SIGNED_HAP
+    app = directory / 'app' / SIGNED_APP
+    standalone = check_artifact(hap)
+    report = verify_app_pack(studio, app)
+    expected = [
+        f"{standalone['sha256']}  hap/{SIGNED_HAP}",
+        f"{report['sha256']}  app/{SIGNED_APP}",
+    ]
+    checksums = (directory / 'SHA256SUMS').read_text(encoding='ascii').splitlines()
+    if sorted(checksums) != sorted(expected):
+        raise ValueError('SHA256SUMS does not match the signed HAP and App Pack')
+    compare_code(standalone, report)
+    if verify_signature(studio, hap) != 'debug':
+        raise ValueError('Expected a development signing profile')
+
+    destination = ROOT / 'ohos/build/outputs/default' / SIGNED_APP
+    report['devEcoUploadFile'] = destination.relative_to(ROOT).as_posix()
+    report['hapSha256'] = standalone['sha256']
+    report['profile'] = 'debug'
+    if destination.exists():
+        previous = hashlib.sha256(destination.read_bytes()).hexdigest()
+        if previous == report['sha256']:
+            return report
+        backup = ROOT / 'build/ohos/previous' / previous / SIGNED_APP
+        copy_verified(destination, backup, previous)
+        report['previousFile'] = backup.relative_to(ROOT).as_posix()
+    copy_verified(app, destination, report['sha256'])
+    return report
 
 
 def build_environment(studio):
@@ -345,6 +399,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--verify', type=Path, metavar='SIGNED_HAP')
     mode.add_argument('--verify-app-pack', type=Path, metavar='SIGNED_APP')
+    mode.add_argument('--stage-testing-only', type=Path, metavar='SIGNED_ARTIFACT_DIR',
+                      help='Verify a downloaded signed pair and place the App Pack in DevEco outputs.')
     mode.add_argument('--unsigned', action='store_true',
                       help='Build without the local DevEco signing directory.')
     parser.add_argument('--app-pack', action='store_true',
@@ -354,13 +410,20 @@ def main():
     args = parser.parse_args()
     if args.compare_hap and not (args.app_pack or args.verify_app_pack):
         parser.error('--compare-hap requires an App Pack')
-    verifying = args.verify or args.verify_app_pack
+    verifying = args.verify or args.verify_app_pack or args.stage_testing_only
+    if args.stage_testing_only and (args.app_pack or args.offline):
+        parser.error('--app-pack and --offline are build options')
     if not args.studio or (not verifying and not args.flutter):
         parser.error('Specify --studio and, for a build, --flutter')
     if not verifying and os.environ.get('GITHUB_ACTIONS') != 'true':
         parser.error('Build via GitHub Actions > Reelo build > Run workflow')
     CACHE.mkdir(exist_ok=True)
     studio = args.studio.resolve()
+    if args.stage_testing_only:
+        with build_lock():
+            report = stage_testing_only(studio, args.stage_testing_only.resolve())
+        print(json.dumps(report, indent=2))
+        return
     if verifying:
         verify_and_export(studio, args, verifying.resolve())
         return
@@ -375,9 +438,7 @@ def verify_and_export(studio, args, hap):
     is_verification = bool(args.verify or args.verify_app_pack)
     report = verify_app_pack(studio, hap) if app_pack else check_artifact(hap)
     if app_pack and args.compare_hap:
-        standalone = check_artifact(args.compare_hap)
-        if standalone['libappSha256'] != report['libappSha256']:
-            raise ValueError('ARM64 libapp.so differs between HAP and App Pack')
+        compare_code(check_artifact(args.compare_hap), report)
     if not app_pack and not args.unsigned:
         report['profile'] = verify_signature(studio, hap)
         if not is_verification and report['profile'] != 'debug':
@@ -392,15 +453,8 @@ def verify_and_export(studio, args, hap):
             ]
         else:
             destinations = [ROOT / 'build/ohos/hap' / artifact_name]
-        artifact_bytes = hap.read_bytes()
         for destination in destinations:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
-                stage = Path(directory) / artifact_name
-                stage.write_bytes(artifact_bytes)
-                if hashlib.sha256(stage.read_bytes()).hexdigest() != report['sha256']:
-                    raise ValueError('Artifact changed while copying')
-                stage.replace(destination)
+            copy_verified(hap, destination, report['sha256'])
         report['file'] = destinations[0].relative_to(ROOT).as_posix()
         if app_pack:
             report['devEcoUploadFile'] = destinations[1].relative_to(ROOT).as_posix()

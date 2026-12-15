@@ -67,6 +67,8 @@ class VerifyAppPackTests(unittest.TestCase):
             'bytes': 12,
             'sha256': 'module-digest',
             'libappSha256': 'app-digest',
+            'arkTsSha256': 'arkts-digest',
+            'libflutterSha256': 'flutter-digest',
         }
 
     def make_pack_info(self):
@@ -174,6 +176,8 @@ class VerifyAppPackTests(unittest.TestCase):
     def test_hap_accepts_reordered_devices_and_shared_demo_clip(self):
         report = self.check_hap(deviceTypes=self.entry['deviceTypes'][::-1])
         self.assertEqual(report['deviceTypes'], self.module['deviceTypes'])
+        for key in ('libappSha256', 'arkTsSha256', 'libflutterSha256'):
+            self.assertEqual(report[key], reelo_hap.hashlib.sha256(b'test').hexdigest())
 
     def test_hap_rejects_wrong_main_ability_or_devices(self):
         for change in ({'mainElement': 'Other'}, {'deviceTypes': ['phone']}):
@@ -259,6 +263,77 @@ class VerifyAppPackTests(unittest.TestCase):
                 report['devEcoUploadFile'],
                 'ohos/build/outputs/default/reelo-default-signed.app',
             )
+
+
+class StageTestingOnlyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.download = self.root / 'download'
+        self.output = self.root / 'ohos/build/outputs/default' / reelo_hap.SIGNED_APP
+        self.output.parent.mkdir(parents=True)
+        self.output.write_bytes(b'old')
+        self.app = self.download / 'app' / reelo_hap.SIGNED_APP
+        self.app.parent.mkdir(parents=True)
+        self.app.write_bytes(b'new')
+        self.hap = self.download / 'hap' / reelo_hap.SIGNED_HAP
+        self.hap.parent.mkdir()
+        self.hap.write_bytes(b'development hap')
+        code = {'libappSha256': 'dart', 'arkTsSha256': 'arkts', 'libflutterSha256': 'engine'}
+        self.pack = dict(code, sha256=reelo_hap.hashlib.sha256(self.app.read_bytes()).hexdigest())
+        self.standalone = dict(code, sha256=reelo_hap.hashlib.sha256(self.hap.read_bytes()).hexdigest())
+        self.checksums = self.download / 'SHA256SUMS'
+        self.checksums.write_text(
+            f"{self.pack['sha256']}  app/{self.app.name}\n"
+            f"{self.standalone['sha256']}  hap/{self.hap.name}\n", encoding='ascii')
+
+    def stage(self, profile='debug'):
+        with (
+            patch.object(reelo_hap, 'ROOT', self.root),
+            patch.object(reelo_hap, 'check_artifact', return_value=self.standalone),
+            patch.object(reelo_hap, 'verify_app_pack', return_value=self.pack.copy()),
+            patch.object(reelo_hap, 'verify_signature', return_value=profile),
+        ):
+            return reelo_hap.stage_testing_only(Path('studio'), self.download)
+
+    def test_replaces_only_after_backup_and_skips_identical_delivery(self):
+        report = self.stage()
+        self.assertEqual(self.root / report['devEcoUploadFile'], self.output)
+        self.assertEqual(self.output.read_bytes(), b'new')
+        self.assertEqual((self.root / report['previousFile']).read_bytes(), b'old')
+        with patch.object(reelo_hap, 'copy_verified') as copy:
+            self.assertNotIn('previousFile', self.stage())
+            copy.assert_not_called()
+
+    def test_first_delivery(self):
+        self.output.unlink()
+        self.assertNotIn('previousFile', self.stage())
+        self.assertEqual(self.output.read_bytes(), b'new')
+
+    def test_wrong_checksum_or_duplicate_entry_keeps_previous_delivery(self):
+        correct = self.checksums.read_text(encoding='ascii')
+        for bad in (correct.replace(self.standalone['sha256'], '0' * 64),
+                    correct.replace(self.pack['sha256'], '0' * 64), correct + correct):
+            self.checksums.write_text(bad, encoding='ascii')
+            with self.assertRaisesRegex(ValueError, 'SHA256SUMS'):
+                self.stage()
+            self.assertEqual(self.output.read_bytes(), b'old')
+
+    def test_rejects_mixed_code_and_non_development_profile(self):
+        for key in reelo_hap.CODE_ENTRIES:
+            with patch.dict(self.standalone, {key: 'other'}):
+                with self.assertRaisesRegex(ValueError, 'differs between HAP and App Pack'):
+                    self.stage()
+        with self.assertRaisesRegex(ValueError, 'development signing profile'):
+            self.stage(profile='release')
+        self.assertEqual(self.output.read_bytes(), b'old')
+
+    def test_changed_download_during_copy_keeps_previous_delivery(self):
+        self.app.write_bytes(b'changed after verification')
+        with self.assertRaisesRegex(ValueError, 'changed while copying'):
+            self.stage()
+        self.assertEqual(self.output.read_bytes(), b'old')
 
 
 if __name__ == '__main__':
