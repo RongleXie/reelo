@@ -64,6 +64,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Timer? _seekDeadline;
   Duration? _queuedSeek;
   Duration _lastSavedPosition = Duration.zero;
+  bool _saveFailed = false;
 
   @override
   void initState() {
@@ -165,6 +166,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _event = null;
       _seekPosition = null;
       _lastSavedPosition = Duration.zero;
+      _saveFailed = false;
       _switching = false;
       _completed = false;
       _boosting = false;
@@ -314,7 +316,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _checkpoint = event;
       if (!playing ||
           (event.position - _lastSavedPosition).abs() >=
-              const Duration(seconds: 5)) {
+              const Duration(seconds: 5) ||
+          _saveFailed) {
         _flushProgress();
       }
     }
@@ -414,11 +417,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     try {
       await persist?.call(event);
       if (_current(attempt)) {
+        _saveFailed = false;
         _lastSavedPosition = event.position;
       }
     } catch (_) {
-      if (_current(attempt) && _checkpoint == null) {
-        _checkpoint = event;
+      if (_current(attempt)) {
+        _saveFailed = true;
+        if (_checkpoint == null) _checkpoint = event;
       }
       if (_current(attempt)) _showStorageFailure(context);
     }
