@@ -60,6 +60,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   late bool _fromStart;
   int _generation = 0;
   double? _seekPosition;
+  bool _dragging = false;
+  Timer? _seekDeadline;
+  Duration? _queuedSeek;
   Duration _lastSavedPosition = Duration.zero;
 
   @override
@@ -103,6 +106,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _watchdog?.cancel();
     _pauseDeadline?.cancel();
     _pauseDeadline = null;
+    _seekDeadline?.cancel();
+    _seekDeadline = null;
+    _queuedSeek = null;
+    _dragging = false;
     _hideControls?.cancel();
     subscription?.cancel().ignore();
     if (session != null) await session.dispose();
@@ -599,7 +606,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 focusNode: _seekFocus,
                 value: position,
                 max: hasDuration ? event.duration.inMilliseconds.toDouble() : 1,
-                onChangeStart: (_) => _hideControls?.cancel(),
+                onChangeStart: (_) {
+                  _dragging = true;
+                  _hideControls?.cancel();
+                },
                 onChanged: hasDuration
                     ? (value) => setState(() => _seekPosition = value)
                     : null,
@@ -957,6 +967,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void _scheduleHide() {
     _hideControls?.cancel();
     if (!_fullscreen ||
+        _dragging ||
+        _seekDeadline != null ||
         _panelOpen ||
         !_controlsVisible ||
         _event?.status != PlayerStatus.playing) {
@@ -1296,7 +1308,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void _jump(int seconds) {
     final event = _event!;
     if (event.duration <= Duration.zero) return;
-    final target = (event.position.inMilliseconds + seconds * 1000).clamp(
+    final base = _seekPosition ?? event.position.inMilliseconds;
+    final target = (base + seconds * 1000).clamp(
       0,
       event.duration.inMilliseconds,
     );
@@ -1306,23 +1319,36 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> _seekTo(double value) async {
     final session = _session;
     if (session == null) return;
-    final target = Duration(milliseconds: value.round());
-    try {
-      await session.seek(target);
-      if (mounted &&
-          session == _session &&
-          target == Duration.zero &&
-          session.position == Duration.zero) {
-        _saveRestart(session.currentEvent);
+    _dragging = false;
+    _hideControls?.cancel();
+    setState(() => _seekPosition = value);
+    _queuedSeek = Duration(milliseconds: value.round());
+    if (_seekDeadline != null) return;
+
+    // Only the newest pending target matters while the native seek is in flight.
+    final attempt = _generation;
+    while (_queuedSeek != null) {
+      final target = _queuedSeek!;
+      _queuedSeek = null;
+      _seekDeadline = Timer(const Duration(seconds: 5), () {
+        _fail(attempt, '进度调整超时，请重试');
+      });
+      try {
+        await session.seek(target);
+        if (!_current(attempt)) return;
+        if (target == Duration.zero && session.position == Duration.zero) {
+          _saveRestart(session.currentEvent);
+        }
+      } catch (_) {
+        if (!_current(attempt)) return;
+        if (_queuedSeek == null && !_dragging) _notify('进度调整失败，请重试');
       }
-    } catch (_) {
-      if (mounted && session == _session) _notify('进度调整失败，请重试');
-    } finally {
-      if (mounted && session == _session) {
-        setState(() => _seekPosition = null);
-        _scheduleHide();
-      }
+      _seekDeadline?.cancel();
+      _seekDeadline = null;
     }
+    if (_dragging) return;
+    setState(() => _seekPosition = null);
+    _scheduleHide();
   }
 
   void _switchEpisode(int offset) {

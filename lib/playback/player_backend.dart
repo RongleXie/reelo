@@ -173,6 +173,7 @@ class OhosPlayerSession implements PlayerSession {
   Duration _duration = Duration.zero;
   Duration _position = Duration.zero;
   PlayerStatus _status = PlayerStatus.preparing;
+  int _positionRevision = 0;
   bool _disposed = false;
 
   @override
@@ -215,11 +216,13 @@ class OhosPlayerSession implements PlayerSession {
     final safeMs = maxMs <= 0
         ? (requestedMs < 0 ? 0 : requestedMs)
         : requestedMs.clamp(0, maxMs).toInt();
+    final revision = ++_positionRevision;
     await _channel.invokeMethod<void>('seek', {
       'playerId': playerId,
       'positionMs': safeMs,
     });
-    if (_disposed) return;
+    // A newer seek or a native time update takes precedence over this reply.
+    if (_disposed || revision != _positionRevision) return;
     _position = Duration(milliseconds: safeMs);
     _emit(_status);
   }
@@ -252,6 +255,7 @@ class OhosPlayerSession implements PlayerSession {
     }
     final positionMs = value['positionMs'];
     if (positionMs is num) {
+      _positionRevision++;
       _position = Duration(milliseconds: positionMs.toInt());
     }
     final durationMs = value['durationMs'];

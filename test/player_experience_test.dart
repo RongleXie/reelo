@@ -187,6 +187,8 @@ class _LifecycleSession extends FakePlayerSession {
   Completer<void>? pendingPause;
   bool failCleanup = false;
   Completer<void>? replaySeek;
+  Completer<void>? pendingSeek;
+  final seeks = <Duration>[];
   Completer<void>? pendingPlay;
 
   @override
@@ -201,6 +203,10 @@ class _LifecycleSession extends FakePlayerSession {
 
   @override
   Future<void> seek(Duration position) async {
+    seeks.add(position);
+    final pending = pendingSeek;
+    pendingSeek = null;
+    if (pending != null) await pending.future;
     if (position == Duration.zero) await replaySeek?.future;
     await super.seek(position);
   }
@@ -589,6 +595,163 @@ void main() {
     await tester.pump();
     final restored = await library.savedSnapshot();
     expect(restored.progressByWorkId['summer-letter']!.position, previous);
+  });
+
+  testWidgets('seeks keep the latest preview and skip intermediate targets', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    await session.pause();
+    await tester.pump();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    final pending = Completer<void>();
+    session.pendingSeek = pending;
+    slider.onChangeEnd!(10000);
+    slider.onChangeEnd!(20000);
+    slider.onChangeEnd!(30000);
+    await tester.pump();
+    expect(session.seeks, [const Duration(seconds: 10)]);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 30000);
+    pending.completeError(PlatformException(code: 'old_seek'));
+    await tester.pumpAndSettle();
+    expect(session.seeks, [
+      const Duration(seconds: 10),
+      const Duration(seconds: 30),
+    ]);
+    expect(find.text('进度调整失败，请重试'), findsNothing);
+    expect(session.position.inSeconds, 30);
+    final saved = await container
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
+    expect(saved.progressByWorkId['summer-letter']!.position.inSeconds, 30);
+  });
+
+  testWidgets('failed queued seek retains the confirmed rewind to zero', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    await session.seek(const Duration(seconds: 12));
+    await session.pause();
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    final rewind = Completer<void>();
+    session.pendingSeek = rewind;
+    slider.onChangeEnd!(0);
+    final jump = Completer<void>();
+    session.pendingSeek = jump;
+    slider.onChangeEnd!(30000);
+    rewind.complete();
+    await tester.pump();
+    expect(session.position, Duration.zero);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 30000);
+    jump.completeError(PlatformException(code: 'seek_failed'));
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('进度调整失败，请重试'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 0);
+    final saved = await container
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
+    expect(saved.progressByWorkId['summer-letter']!.position, Duration.zero);
+  });
+
+  testWidgets('earlier seek completion keeps a newer drag preview', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    final pending = Completer<void>();
+    session.pendingSeek = pending;
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChangeEnd!(8000);
+    slider.onChangeStart!(8000);
+    slider.onChanged!(32000);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 32000);
+    slider.onChangeEnd!(32000);
+    await tester.pump();
+    expect(session.position.inSeconds, 32);
+  });
+
+  testWidgets('fast forward accumulates while the first seek is pending', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester, query: '?fullscreen=1');
+    await session.pause();
+    await tester.pumpAndSettle();
+    final pending = Completer<void>();
+    session.pendingSeek = pending;
+    final video = tester.getRect(find.byKey(const ValueKey('player-video')));
+    final point = Offset(video.right - video.width * 0.1, video.center.dy);
+    for (var i = 0; i < 2; i++) {
+      await tester.tapAt(point);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(point);
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+    expect(session.seeks, [const Duration(seconds: 15)]);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(session.position.inSeconds, 30);
+  });
+
+  testWidgets('switching episodes discards queued seeks and their timeout', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    final pending = Completer<void>();
+    session.pendingSeek = pending;
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    slider.onChangeEnd!(8000);
+    slider.onChangeEnd!(18000);
+    await tester.tap(find.byTooltip('下一集'));
+    await tester.pumpAndSettle();
+    expect(backend.opened, hasLength(2));
+    pending.completeError(PlatformException(code: 'old_seek'));
+    await tester.pump(const Duration(seconds: 6));
+    expect(session.seeks, [const Duration(seconds: 8)]);
+    expect(find.text('进度调整失败，请重试'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(backend.opened.last.currentEvent.status, PlayerStatus.playing);
+  });
+
+  testWidgets('stalled paused seek retries from the confirmed checkpoint', (
+    tester,
+  ) async {
+    setupPlayer();
+    final session = _LifecycleSession();
+    backend.firstSession = session;
+    await open(tester);
+    await session.seek(const Duration(seconds: 12));
+    await session.pause();
+    await tester.pumpAndSettle();
+    final pending = Completer<void>();
+    session.pendingSeek = pending;
+    tester.widget<Slider>(find.byType(Slider)).onChangeEnd!(35000);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('进度调整超时，请重试'), findsOneWidget);
+    expect(session.currentEvent.status, PlayerStatus.disposed);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    pending.complete();
+    await tester.pump();
+    expect(backend.opened.last.position.inSeconds, 12);
   });
 
   testWidgets('narrow preview shows the first row and a single play state', (
@@ -1530,6 +1693,56 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
       expect(backend.opened.last.currentEvent.status, PlayerStatus.paused);
+    },
+  );
+
+  test(
+    'OHOS ignores seek replies older than native time or a newer seek',
+    () async {
+      const methods = MethodChannel('reelo.player.seek-test');
+      const events = EventChannel('reelo.player/events/seek-test');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final first = Completer<void>();
+      final second = Completer<void>();
+      late MockStreamHandlerEventSink sink;
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        if (call.method == 'seek') {
+          if (call.arguments['positionMs'] == 10000) await first.future;
+          if (call.arguments['positionMs'] == 20000) await second.future;
+        }
+        return null;
+      });
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(onListen: (_, events) => sink = events),
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(methods, null);
+        messenger.setMockStreamHandler(events, null);
+      });
+      final session = OhosPlayerSession(
+        channel: methods,
+        eventChannel: events,
+        playerId: 12,
+        textureId: 32,
+      );
+      final earlier = session.seek(const Duration(seconds: 10));
+      await session.seek(const Duration(seconds: 15));
+      first.complete();
+      await earlier;
+      expect(session.position.inSeconds, 15);
+      final later = session.seek(const Duration(seconds: 20));
+      sink.success({
+        'status': 'playing',
+        'positionMs': 20750,
+        'durationMs': 45000,
+      });
+      await Future<void>.delayed(Duration.zero);
+      second.complete();
+      await later;
+      expect(session.position.inMilliseconds, 20750);
+      await session.dispose();
     },
   );
 
