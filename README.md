@@ -32,7 +32,7 @@ gh run download RUN_ID -n reelo-ohos-unsigned -D build/ohos
 gh run download RUN_ID -n reelo-web -D build/web
 ```
 
-云端按 toolchain.json 锁定 Flutter 提交，使用 HarmonyOS CLI 26.0.1.450。工作流检查依赖锁、Dart 格式、静态分析、Flutter 测试、打包脚本和媒体摘要。产物保留 7 天。鸿蒙压缩包包含 ARM64 release 模式的 HAP、App Pack 和 SHA256SUMS。下载后核对摘要及对应提交。默认产物为未签名包，设备安装需要有效的开发签名，内部测试分发还需完成 AppGallery Connect 重签和邀请。
+云端按 toolchain.json 锁定 Flutter 提交，使用 HarmonyOS CLI 26.0.1.450。工作流检查依赖锁、Dart 格式、静态分析、Flutter 测试、打包脚本和媒体摘要。产物保留 7 天。鸿蒙压缩包包含 ARM64 release 模式的 HAP、App Pack 和 SHA256SUMS。下载后核对摘要及对应提交。默认产物为未签名包，设备安装需要手动触发的开发签名 HAP。
 
 ## 手动开发签名
 
@@ -66,13 +66,13 @@ python -B tool/reelo_hap.py --studio $studio --verify-app-pack $app --compare-ha
 
 ## 内测上传准备
 
-复核 Actions 运行编号、提交和文件摘要后，使用上面的 `$studio` 与 `$packages` 将该次运行的 App Pack 放入 DevEco 上传目录。
+复核 Actions 运行编号、提交和文件摘要后，使用上面的 `$studio` 与 `$packages` 将该次运行的 App Pack 放入 DevEco 输出目录。
 
 ```powershell
 python -B tool/reelo_hap.py --studio $studio --stage-testing-only $packages
 ```
 
-命令校验双包 SHA256SUMS、HAP 的 debug Profile、模块、素材与三份代码摘要。它将不同的旧包备份到 `build/ohos/previous/<旧包摘要>/`，再原子替换 `ohos/build/outputs/default/reelo-default-signed.app`。相同文件重复执行会跳过写入。成功后核对输出的 `sha256` 和 `devEcoUploadFile`，在 DevEco 的 Upload Product 中选择对应文件和 Testing Only。AppGallery Connect 云端重签、邀请、安装与升级另行验收。
+命令校验双包 SHA256SUMS、HAP 的 debug Profile、模块、素材与三份代码摘要。它将不同的旧包备份到 `build/ohos/previous/<旧包摘要>/`，再原子替换 `ohos/build/outputs/default/reelo-default-signed.app`。相同文件重复执行会跳过写入。成功后核对输出的 `sha256` 和 `devEcoUploadFile`。该步骤仅准备 App Pack，本项目当前交付以开发签名 HAP 为准。
 
 ## Web 预览
 
@@ -92,7 +92,7 @@ Web 预览通过本机代理加载真实目录和封面，刷新后内存片库�
 
 2026-12-13 的记录核验了真实推荐、跨页搜索、分类、详情、两集媒体响应、Web 三档六页布局、断网重试及两个浏览器间的片库合并。2026-12-14，SUP-AL90 覆盖安装 955bc943 开发包，已见第 2 集画面、暂停拖动到 01:01 和重启后的续看进度。
 
-2026-12-15，提交 `4137809` 的 [自动构建](https://github.com/RongleXie/reelo/actions/runs/49503334645) 和 [手动开发签名](https://github.com/RongleXie/reelo/actions/runs/49503651947) 通过。下载后独立验证了 HAP 的 debug Profile、两份制品的 SHA-256 以及 App Pack 内外模块的 ARM64 应用代码。两集音画、准确续播位置、远程切集、后台恢复、平板、电视和多设备同步待实机验收。内部测试分发仍需完成 AppGallery Connect 上传、云端重签、测试邀请、受邀设备安装与同渠道升级。
+2026-12-15，提交 `4137809` 的 [自动构建](https://github.com/RongleXie/reelo/actions/runs/49503334645) 和 [手动开发签名](https://github.com/RongleXie/reelo/actions/runs/49503651947) 通过。下载后独立验证了 HAP 的 debug Profile、两份制品的 SHA-256 以及 App Pack 内外模块的 ARM64 应用代码。两集音画、准确续播位置、远程切集、后台恢复、平板、电视和多设备同步待实机验收。当前交付改为开发签名 HAP，不再要求 Testing Only 上传，设备安装与覆盖升级仍待真机验收。
 
 ## 主要目录
 
