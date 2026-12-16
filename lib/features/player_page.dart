@@ -407,6 +407,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final event = _checkpoint;
     if (event == null) return;
     _checkpoint = null;
+    _saveFailed = true;
     unawaited(_saveProgress(event));
   }
 
