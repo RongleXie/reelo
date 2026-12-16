@@ -49,6 +49,13 @@ const _moodGenres = {
 bool _matchesMood(Work work, String mood) =>
     work.genres.any((genre) => _moodGenres[mood]!.any(genre.contains));
 
+String _formatWatchTime(Duration value) {
+  final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final seconds = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+  final hours = value.inHours;
+  return hours == 0 ? '$minutes:$seconds' : '$hours:$minutes:$seconds';
+}
+
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   late final CatalogRepository _catalog;
   late final _DiscoverySession _session;
@@ -215,28 +222,68 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   Widget build(BuildContext context) {
     final catalog = ref.read(catalogRepositoryProvider);
     return ReeloPage(
-      title: '发现',
       controller: _scroll,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            controller: _searchController,
-            onChanged: _setSearch,
-            onSubmitted: (value) => _setSearch(value, immediate: true),
-            maxLength: 100,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              counterText: '',
-              hintText: '搜索你想看的故事',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: IconButton(
-                tooltip: '清空搜索',
-                onPressed: () {
-                  _searchController.clear();
-                  _setSearch('', immediate: true);
-                },
-                icon: const Icon(Icons.close_rounded),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '发现好戏',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -.6,
+                          ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '按题材和心情，找到下一部短剧',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: TextField(
+              controller: _searchController,
+              onChanged: _setSearch,
+              onSubmitted: (value) => _setSearch(value, immediate: true),
+              maxLength: 100,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                counterText: '',
+                hintText: '搜索你想看的故事',
+                prefixIcon: const Icon(Icons.search_rounded),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                suffixIcon: IconButton(
+                  tooltip: '清空搜索',
+                  onPressed: () {
+                    _searchController.clear();
+                    _setSearch('', immediate: true);
+                  },
+                  icon: const Icon(Icons.close_rounded),
+                ),
               ),
             ),
           ),
@@ -817,7 +864,7 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                           if (snapshot.connectionState ==
                               ConnectionState.waiting) {
                             return SizedBox(
-                              height: widget.history ? 96 : width * 1.5 + 74,
+                              height: widget.history ? 110 : width * 1.5 + 74,
                               child: const _SkeletonBlock(),
                             );
                           }
@@ -909,7 +956,7 @@ class _SavedWorkFailure extends StatelessWidget {
     if (history) {
       return Row(
         children: [
-          SizedBox(width: 70, height: 96, child: retry),
+          SizedBox(width: 70, height: 110, child: retry),
           const SizedBox(width: 14),
           const Expanded(child: message),
         ],
@@ -947,7 +994,7 @@ class _HistoryCard extends StatelessWidget {
         children: [
           SizedBox(
             width: 70,
-            height: 96,
+            height: 110,
             child: PosterArtwork(work: work, showMetadata: false),
           ),
           const SizedBox(width: 14),
@@ -980,11 +1027,26 @@ class _HistoryCard extends StatelessWidget {
                     value: progress.fraction,
                     minHeight: 2,
                   ),
+                  const SizedBox(height: 5),
+                  Text(
+                    progress.duration > Duration.zero
+                        ? '${_formatWatchTime(progress.position)} / ${_formatWatchTime(progress.duration)}'
+                        : _formatWatchTime(progress.position),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-          const SizedBox(width: 14),
+          Icon(
+            Icons.play_arrow_rounded,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 10),
         ],
       ),
     ),
