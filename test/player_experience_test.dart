@@ -576,6 +576,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
     expect(written, [5000, 6000]);
     expect(persisted, contains('"positionMs":6000'));
     final saved = await container
