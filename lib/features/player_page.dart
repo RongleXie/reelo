@@ -314,7 +314,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         event.position > Duration.zero) {
       _fromStart = false;
       _checkpoint = event;
-      if (!playing || _saveFailed ||
+      if (!playing ||
+          _saveFailed ||
           (event.position - _lastSavedPosition).abs() >=
               const Duration(seconds: 5)) {
         _flushProgress();
@@ -423,9 +424,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     } catch (_) {
       if (_current(attempt)) {
         _saveFailed = true;
-        if (_checkpoint == null) _checkpoint = event;
+        _checkpoint ??= event;
       }
-      if (_current(attempt)) _showStorageFailure(context);
+      if (_current(attempt) && mounted) _showStorageFailure(context);
     }
   }
 

@@ -578,7 +578,9 @@ void main() {
     await tester.pump();
     expect(written, [5000, 6000]);
     expect(persisted, contains('"positionMs":6000'));
-    final saved = await container.read(libraryProvider.notifier).savedSnapshot();
+    final saved = await container
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
     expect(saved.progressByWorkId['summer-letter']!.position.inSeconds, 6);
   });
   testWidgets('explicit rewind replaces unflushed progress on exit', (
