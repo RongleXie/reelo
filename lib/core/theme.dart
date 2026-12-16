@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 const reeloAccent = Color(0xFFFF4568);
 const reeloBackground = Color(0xFF090B0F);
 const reeloSurface = Color(0xFF16191F);
+const reeloSurfaceRaised = Color(0xFF1D2028);
+const reeloInk = Color(0xFFF5F3F7);
+const reeloMuted = Color(0xFF9EA3AF);
 
 final reeloTheme = ThemeData(
   useMaterial3: true,
@@ -13,8 +16,8 @@ final reeloTheme = ThemeData(
     primary: reeloAccent,
     onPrimary: Colors.white,
     surface: reeloSurface,
-    onSurface: Color(0xFFF6F6F8),
-    onSurfaceVariant: Color(0xFFA4A7B0),
+    onSurface: reeloInk,
+    onSurfaceVariant: reeloMuted,
     primaryContainer: Color(0xFF47202D),
     onPrimaryContainer: Color(0xFFFFD9E1),
     secondary: Color(0xFFD4D6DD),
@@ -24,7 +27,7 @@ final reeloTheme = ThemeData(
     tertiary: Color(0xFFB6BDCD),
     outline: Color(0xFF383C45),
     outlineVariant: Color(0xFF252931),
-    surfaceContainerHighest: Color(0xFF252931),
+    surfaceContainerHighest: reeloSurfaceRaised,
     surfaceTint: Colors.transparent,
   ),
   textTheme: ThemeData.dark().textTheme
@@ -113,6 +116,15 @@ final reeloTheme = ThemeData(
     thumbColor: Colors.white,
     thumbShape: RoundSliderThumbShape(enabledThumbRadius: 5),
     overlayShape: RoundSliderOverlayShape(overlayRadius: 18),
+  ),
+  cardTheme: CardThemeData(
+    color: reeloSurface,
+    elevation: 0,
+    margin: EdgeInsets.zero,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(18)),
+      side: BorderSide(color: Color(0x142F3540)),
+    ),
   ),
   dividerColor: const Color(0xFF252931),
   inputDecorationTheme: InputDecorationTheme(

@@ -174,7 +174,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                             left: 0,
                             right: 0,
                             bottom: 0,
-                            height: 108,
+                            height: 124,
                             child: IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
@@ -194,24 +194,29 @@ class _AppShellState extends ConsumerState<AppShell> {
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(24, 8, 24, 14),
+                              padding: EdgeInsets.fromLTRB(
+                                18,
+                                8,
+                                18,
+                                10,
+                              ),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  maxWidth: 370,
+                                  maxWidth: 430,
                                 ),
                                 child: AnimatedContainer(
                                   duration:
                                       MediaQuery.disableAnimationsOf(context)
                                       ? Duration.zero
-                                      : const Duration(milliseconds: 340),
+                                      : const Duration(milliseconds: 220),
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(32),
                                     boxShadow: [
                                       BoxShadow(
                                         color: tint.withValues(
-                                          alpha: dark ? 0.31 : 0.19,
+                                          alpha: dark ? 0.24 : 0.16,
                                         ),
-                                        blurRadius: 38,
+                                        blurRadius: 32,
                                         spreadRadius: 1,
                                         offset: const Offset(-24, 9),
                                       ),
@@ -221,7 +226,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           surface,
                                           .38,
                                         )!.withValues(alpha: .20),
-                                        blurRadius: 30,
+                                        blurRadius: 26,
                                         offset: const Offset(30, 10),
                                       ),
                                     ],
@@ -230,8 +235,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     borderRadius: BorderRadius.circular(32),
                                     child: BackdropFilter(
                                       filter: ImageFilter.blur(
-                                        sigmaX: 24,
-                                        sigmaY: 24,
+                                        sigmaX: 20,
+                                        sigmaY: 20,
                                       ),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(

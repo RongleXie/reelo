@@ -1311,7 +1311,11 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           children: [
             CoverLight(
               work: work,
-              builder: (context, tint) => _DetailCover(work: work, tint: tint),
+              builder: (context, tint) => _DetailCover(
+                work: work,
+                tint: tint,
+                progress: saved,
+              ),
             ),
             const SizedBox(height: 22),
             _DetailActions(
@@ -1447,10 +1451,11 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 }
 
 class _DetailCover extends StatelessWidget {
-  const _DetailCover({required this.work, required this.tint});
+  const _DetailCover({required this.work, required this.tint, this.progress});
   final Color tint;
 
   final Work work;
+  final WatchProgress? progress;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -1458,13 +1463,23 @@ class _DetailCover extends StatelessWidget {
       final imageWidth =
           (constraints.maxWidth > 420 ? 132.0 : constraints.maxWidth * 0.34)
               .clamp(104.0, 150.0);
+      final savedEpisode = progress == null
+          ? null
+          : work.episodes
+              .where((episode) => episode.id == progress!.episodeId)
+              .firstOrNull;
       return DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
-            colors: [tint.withValues(alpha: 0.22), Colors.transparent],
+            colors: [
+              tint.withValues(alpha: 0.18),
+              Theme.of(context).colorScheme.surface,
+            ],
+            begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: tint.withValues(alpha: .20)),
         ),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -1494,14 +1509,45 @@ class _DetailCover extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        work.sourceName.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: reeloAccent,
-                          letterSpacing: 1.1,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              work.sourceName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: reeloAccent,
+                                letterSpacing: .4,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 3,
+                            height: 3,
+                            decoration: const BoxDecoration(
+                              color: reeloAccent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              _workEpisodeLabel(work),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -1523,15 +1569,16 @@ class _DetailCover extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Text(
-                        _workEpisodeLabel(work),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (work.isRemote && work.totalEpisodeCount != null) ...[
-                        const SizedBox(height: 5),
+                      if (savedEpisode != null)
+                        Text(
+                          '看到第 ${savedEpisode.number} 集 · ${progress!.fraction == 0 ? '尚未开始' : '已保存进度'}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: reeloAccent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      else if (work.isRemote && work.totalEpisodeCount != null)
                         Text(
                           '当前公开 ${work.episodes.length} 集',
                           style: TextStyle(
@@ -1541,7 +1588,6 @@ class _DetailCover extends StatelessWidget {
                             ).colorScheme.onSurfaceVariant,
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
@@ -1901,13 +1947,28 @@ class _WorkRow extends StatelessWidget {
   );
 }
 
-class PosterCard extends StatelessWidget {
+class PosterCard extends ConsumerWidget {
   const PosterCard({super.key, required this.work});
 
   final Work work;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      libraryProvider.select((library) => library.progressByWorkId[work.id]),
+    );
+    final favorite = ref.watch(
+      libraryProvider.select((library) => library.favoriteWorkIds.contains(work.id)),
+    );
+    final metadata = work.genres.take(2).join(' · ');
+    final savedEpisode = progress == null
+        ? null
+        : work.episodes
+              .where((episode) => episode.id == progress.episodeId)
+              .firstOrNull;
+    final supportingText = savedEpisode == null
+        ? (metadata.isEmpty ? _workEpisodeLabel(work) : metadata)
+        : '第 ${savedEpisode.number} 集 · 继续观看';
     return Semantics(
       button: true,
       label: work.title,
@@ -1923,7 +1984,63 @@ class PosterCard extends StatelessWidget {
                 enabled: !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
                   tag: 'poster-${work.id}',
-                  child: PosterArtwork(work: work),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      PosterArtwork(work: work, showMetadata: false),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [.52, 1],
+                            colors: [Colors.transparent, Color(0x8A08080D)],
+                          ),
+                        ),
+                      ),
+                      if (favorite)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.52),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.18),
+                              ),
+                            ),
+                            child: const Padding(
+                              padding: EdgeInsets.all(6),
+                              child: Icon(
+                                Icons.bookmark_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (progress != null && progress.fraction > 0)
+                        Positioned(
+                          left: 9,
+                          right: 9,
+                          bottom: 8,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              minHeight: 3,
+                              value: progress.fraction,
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.24,
+                              ),
+                              valueColor: const AlwaysStoppedAnimation(
+                                reeloAccent,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1940,7 +2057,7 @@ class PosterCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              work.genres.join(' · '),
+              supportingText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1969,54 +2086,74 @@ class PosterArtwork extends StatelessWidget {
   final bool showMetadata;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: SizedBox(
-      height: height,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          _WorkImage(work: work, asset: work.posterAsset),
-          if (showMetadata) ...[
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.5, 1],
-                  colors: [Colors.transparent, Color(0xC008080D)],
-                ),
-              ),
-            ),
-            Positioned(
-              left: 8,
-              right: 8,
-              bottom: 9,
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.play_arrow_rounded,
-                    size: 12,
-                    color: Colors.white70,
-                  ),
-                  const SizedBox(width: 3),
-                  Expanded(
-                    child: Text(
-                      _workEpisodeLabel(work),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 10, color: Colors.white),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(16);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
         ],
       ),
-    ),
-  );
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _WorkImage(work: work, asset: work.posterAsset),
+              if (showMetadata) ...[
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.46, 1],
+                      colors: [Colors.transparent, Color(0xD008080D)],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 9,
+                  right: 9,
+                  bottom: 9,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 13,
+                        color: Colors.white70,
+                      ),
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                          _workEpisodeLabel(work),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _WorkImage extends StatelessWidget {
@@ -2254,39 +2391,51 @@ class _SectionHeading extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(title, style: Theme.of(context).textTheme.headlineSmall),
-      ),
-      if (action != null) const SizedBox(width: 8),
-      if (action == null)
-        const SizedBox.shrink()
-      else if (onAction == null)
-        Text(
-          action!,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 12,
-          ),
-        )
-      else
-        TextButton(
-          onPressed: onAction,
-          style: TextButton.styleFrom(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(48, 40),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(action!, style: const TextStyle(fontSize: 12)),
-              const Icon(Icons.chevron_right_rounded, size: 17),
-            ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              fontSize: 19,
+              letterSpacing: -.35,
+            ),
           ),
         ),
-    ],
-  );
+        if (action != null) ...[
+          const SizedBox(width: 8),
+          if (onAction == null)
+            Text(
+              action!,
+              style: TextStyle(
+                color: theme.colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            )
+          else
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.only(left: 8),
+                minimumSize: const Size(48, 40),
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(action!),
+                  const SizedBox(width: 2),
+                  const Icon(Icons.chevron_right_rounded, size: 17),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
 }
 
 class _SkeletonBlock extends StatelessWidget {
