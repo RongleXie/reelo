@@ -740,7 +740,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        controls,
+                        IconButtonTheme(
+                          data: IconButtonThemeData(
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                          child: controls,
+                        ),
                         const SizedBox(height: 10),
                         _EpisodeSelection(
                           work: work,
