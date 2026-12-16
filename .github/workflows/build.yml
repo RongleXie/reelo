@@ -7,17 +7,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      development_signing:
-        description: Sign with the Reelo development profile (main only)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: reelo-build-${{ github.ref }}-${{ inputs.development_signing || false }}
+  group: reelo-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,15 +28,7 @@ jobs:
       PUB_CACHE: ${{ github.workspace }}\.tmp\pub-cache
       FLUTTER_SUPPRESS_ANALYTICS: 'true'
       PYTHONUTF8: '1'
-      SIGNING: ${{ inputs.development_signing && 'signed' || 'unsigned' }}
     steps:
-      - name: Check development signing prerequisites
-        if: inputs.development_signing
-        env:
-          HAS_SIGNING: ${{ secrets.REELO_DEVELOPMENT_SIGNING != '' }}
-        run: |
-          if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Development signing requires main' }
-          if ($env:HAS_SIGNING -ne 'true') { throw 'Configure REELO_DEVELOPMENT_SIGNING first' }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -104,47 +91,32 @@ jobs:
           flutter analyze --no-pub --fatal-infos
           flutter test --no-pub --reporter expanded
           dart format --output=none --set-exit-if-changed lib test
+      - name: Build unsigned ARM64 HAP and provenance
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -B tool/reelo_hap.py --unsigned
+          $hap = 'build/ohos/hap/entry-default-unsigned.hap'
+          $report = python -B tool/reelo_hap.py --verify-report $hap | ConvertFrom-Json
+          $env:REELO_REPORT_JSON = $report | ConvertTo-Json -Compress
+          python -B -c "import json,os; from tool.reelo_hap import write_provenance; from pathlib import Path; report=json.loads(os.environ['REELO_REPORT_JSON']); write_provenance(Path('build/ohos/hap/entry-default-unsigned.hap'), report, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_SHA'], json.loads(Path('toolchain.json').read_text(encoding='utf-8')), Path('build/ohos/hap/provenance.json'))"
+          Get-FileHash $hap | ForEach-Object { "$($_.Hash.ToLower())  hap/entry-default-unsigned.hap" } | Set-Content -LiteralPath build/ohos/SHA256SUMS -Encoding ascii
+          Get-Content build/ohos/SHA256SUMS >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reelo-ohos-unsigned
+          path: |
+            build/ohos/hap/*.hap
+            build/ohos/hap/provenance.json
+            build/ohos/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
       - name: Build Web preview
+        if: github.event_name == 'workflow_dispatch'
         run: flutter build web --no-pub --no-web-resources-cdn --dart-define=REELO_SOURCE_PROXY=http://127.0.0.1:8767/
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: reelo-web
           path: build/web/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Build and inspect ARM64 release packages
-        env:
-          REELO_DEVELOPMENT_SIGNING: ${{ inputs.development_signing && github.ref == 'refs/heads/main' && secrets.REELO_DEVELOPMENT_SIGNING || '' }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $mode = @('--unsigned')
-          $hap = "hap/entry-default-$env:SIGNING.hap"
-          $app = "app/reelo-default-$env:SIGNING.app"
-          try {
-            if ($env:SIGNING -eq 'signed') {
-              python -B tool/prepare_signing.py
-              $mode = @()
-            }
-            Remove-Item Env:REELO_DEVELOPMENT_SIGNING -ErrorAction SilentlyContinue
-            python -B tool/reelo_hap.py @mode
-            python -B tool/reelo_hap.py @mode --app-pack --compare-hap "build/ohos/$hap"
-          } finally {
-            if ($env:SIGNING -eq 'signed' -and (Test-Path -LiteralPath 'ohos/.sign')) {
-              Remove-Item -LiteralPath 'ohos/.sign' -Recurse -Force
-            }
-          }
-          Set-Location build/ohos
-          Get-FileHash $hap, $app | ForEach-Object {
-            $relative = [IO.Path]::GetRelativePath($PWD.Path, $_.Path).Replace('\', '/')
-            "$($_.Hash.ToLower())  $relative"
-          } | Set-Content SHA256SUMS -Encoding ascii
-          Get-Content SHA256SUMS >> $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: reelo-ohos-${{ env.SIGNING }}
-          path: |
-            build/ohos/hap/*.hap
-            build/ohos/app/*.app
-            build/ohos/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

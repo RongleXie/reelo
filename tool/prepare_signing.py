@@ -35,7 +35,7 @@ def restore_signing(payload, destination):
 
 if __name__ == '__main__':
     if (os.environ.get('GITHUB_ACTIONS') != 'true' or
-            os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch' or
+            os.environ.get('GITHUB_EVENT_NAME') not in ('workflow_dispatch', 'repository_dispatch') or
             os.environ.get('GITHUB_REF') != 'refs/heads/main'):
         sys.exit('Use the manual development signing workflow on main')
     try:

@@ -182,6 +182,47 @@ def copy_verified(source, destination, expected):
         stage.replace(destination)
 
 
+def signing_tool(studio):
+    java = studio / 'jbr/bin/java.exe'
+    if not java.is_file():
+        java = studio / 'tool/jre/bin/java.exe'
+    if not java.is_file():
+        java = studio / 'jre/bin/java.exe'
+    jar = studio / 'sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar'
+    if not java.is_file() or not jar.is_file():
+        raise ValueError('HarmonyOS signing tool is unavailable')
+    return java, jar
+
+
+def write_provenance(hap, report, run_id, commit, toolchain, destination):
+    def digest(value, length=64):
+        value = str(value or '').strip().lower()
+        if len(value) != length or any(char not in '0123456789abcdef' for char in value):
+            raise ValueError('Provenance digest is invalid')
+        return value
+
+    manifest = {
+        'schema': 1,
+        'source': {
+            'repository': 'RongleXie/reelo',
+            'runId': str(run_id),
+            'commit': digest(commit, 40),
+        },
+        'toolchain': toolchain,
+        'artifact': {
+            'file': Path(hap).name,
+            'sha256': digest(report['sha256']),
+            'bundle': report['bundle'],
+            'version': report['version'],
+            **{key: digest(report[key]) for key in CODE_ENTRIES},
+        },
+    }
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    return manifest
+
+
 def stage_testing_only(studio, directory):
     hap = directory / 'hap' / SIGNED_HAP
     app = directory / 'app' / SIGNED_APP
@@ -407,12 +448,26 @@ def main():
                         help='Build a HarmonyOS App Pack.')
     parser.add_argument('--compare-hap', type=Path,
                         help='Require the App Pack to contain the same ARM64 app as this HAP.')
+    parser.add_argument('--verify-report', type=Path, metavar='HAP',
+                        help='Print the artifact report for an existing HAP without rebuilding.')
     args = parser.parse_args()
     if args.compare_hap and not (args.app_pack or args.verify_app_pack):
         parser.error('--compare-hap requires an App Pack')
+    if args.verify_report and (args.app_pack or args.compare_hap or args.offline or args.unsigned):
+        parser.error('--verify-report only inspects an existing HAP')
     verifying = args.verify or args.verify_app_pack or args.stage_testing_only
     if args.stage_testing_only and (args.app_pack or args.offline):
         parser.error('--app-pack and --offline are build options')
+    if args.verify_report:
+        if not args.studio:
+            parser.error('Specify --studio')
+        hap = args.verify_report.resolve()
+        studio = args.studio.resolve()
+        CACHE.mkdir(exist_ok=True)
+        report = check_artifact(hap)
+        report['profile'] = verify_signature(studio, hap)
+        print(json.dumps(report, indent=2))
+        return
     if not args.studio or (not verifying and not args.flutter):
         parser.error('Specify --studio and, for a build, --flutter')
     if not verifying and os.environ.get('GITHUB_ACTIONS') != 'true':

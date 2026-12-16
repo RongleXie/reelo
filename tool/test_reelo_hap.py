@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from tool import reelo_hap
 from tool.prepare_signing import restore_signing
+from tool import sign_hap
 
 
 class SigningConfigTests(unittest.TestCase):
@@ -335,6 +336,67 @@ class StageTestingOnlyTests(unittest.TestCase):
             self.stage()
         self.assertEqual(self.output.read_bytes(), b'old')
 
+
+
+class SignHapTests(unittest.TestCase):
+    def test_build_sign_command_uses_local_sign_mode(self):
+        material = {
+            'keyAlias': 'alias',
+            'keyPassword': 'encrypted-key',
+            'storePassword': 'encrypted-store',
+            'certpath': 'C:/sign/development.cer',
+            'profile': 'C:/sign/development.p7b',
+            'storeFile': 'C:/sign/development.p12',
+            'signAlg': 'SHA256withECDSA',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            studio = Path(directory) / 'studio'
+            (studio / 'jbr/bin').mkdir(parents=True)
+            (studio / 'sdk/default/openharmony/toolchains/lib').mkdir(parents=True)
+            (studio / 'jbr/bin/java.exe').write_bytes(b'java')
+            (studio / 'sdk/default/openharmony/toolchains/lib/hap-sign-tool.jar').write_bytes(b'jar')
+            command = sign_hap.build_sign_command(
+                studio, material, 'store-secret', 'key-secret',
+                Path('entry-default-unsigned.hap'), Path('entry-default-signed.hap'),
+            )
+        self.assertEqual(command[3], 'sign-app')
+        pairs = dict(zip(command[4::2], command[5::2]))
+        self.assertEqual(pairs['-mode'], 'localSign')
+        self.assertEqual(pairs['-keyPwd'], 'key-secret')
+        self.assertEqual(pairs['-keystorePwd'], 'store-secret')
+        self.assertEqual(pairs['-signAlg'], 'SHA256withECDSA')
+        self.assertEqual(pairs['-signCode'], '1')
+        self.assertEqual(pairs['-compatibleVersion'], '17')
+
+    def test_diagnostic_hides_passwords(self):
+        message = sign_hap.diagnostic('ERROR: 11011005 password failed for a-secret-value')
+        self.assertIn('11011005', message)
+        self.assertIn('password', message)
+        self.assertNotIn('a-secret-value', message)
+
+    def test_write_provenance_validates_digests(self):
+        report = {
+            'bundle': reelo_hap.BUNDLE,
+            'version': '0.1.1+2',
+            'sha256': 'a' * 64,
+            'libappSha256': 'b' * 64,
+            'arkTsSha256': 'c' * 64,
+            'libflutterSha256': 'd' * 64,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'nested/provenance.json'
+            manifest = reelo_hap.write_provenance(
+                Path('entry-default-unsigned.hap'), report, '123', 'e' * 40,
+                {'flutter': {'version': '3.35.7'}}, destination,
+            )
+            self.assertEqual(manifest['source']['runId'], '123')
+            self.assertEqual(manifest['artifact']['sha256'], 'a' * 64)
+            self.assertTrue(destination.is_file())
+            with self.assertRaisesRegex(ValueError, 'digest'):
+                reelo_hap.write_provenance(
+                    Path('entry-default-unsigned.hap'),
+                    dict(report, sha256='bad'), '123', 'e' * 40, {}, destination,
+                )
 
 if __name__ == '__main__':
     unittest.main()
