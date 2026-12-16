@@ -1311,11 +1311,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           children: [
             CoverLight(
               work: work,
-              builder: (context, tint) => _DetailCover(
-                work: work,
-                tint: tint,
-                progress: saved,
-              ),
+              builder: (context, tint) =>
+                  _DetailCover(work: work, tint: tint, progress: saved),
             ),
             const SizedBox(height: 22),
             _DetailActions(
@@ -1466,8 +1463,8 @@ class _DetailCover extends StatelessWidget {
       final savedEpisode = progress == null
           ? null
           : work.episodes
-              .where((episode) => episode.id == progress!.episodeId)
-              .firstOrNull;
+                .where((episode) => episode.id == progress!.episodeId)
+                .firstOrNull;
       return DecoratedBox(
         decoration: BoxDecoration(
           gradient: LinearGradient(
@@ -1541,9 +1538,9 @@ class _DetailCover extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 11,
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ),
@@ -1958,7 +1955,9 @@ class PosterCard extends ConsumerWidget {
       libraryProvider.select((library) => library.progressByWorkId[work.id]),
     );
     final favorite = ref.watch(
-      libraryProvider.select((library) => library.favoriteWorkIds.contains(work.id)),
+      libraryProvider.select(
+        (library) => library.favoriteWorkIds.contains(work.id),
+      ),
     );
     final metadata = work.genres.take(2).join(' · ');
     final savedEpisode = progress == null

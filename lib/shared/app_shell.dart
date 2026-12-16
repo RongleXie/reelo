@@ -194,12 +194,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                18,
-                                8,
-                                18,
-                                10,
-                              ),
+                              padding: EdgeInsets.fromLTRB(18, 8, 18, 10),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
                                   maxWidth: 430,
