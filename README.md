@@ -20,7 +20,7 @@ Flutter 分支固定在 `eb3be16003d73e42d2e45657278473c00fb91355`，上游为 h
 
 ## GitHub Actions 云构建与签名分工
 
-公开仓库只负责测试、静态分析、未签名 HAP 构建和来源清单生成。开发签名在私有仓库 `RongleXie/reelo-signing` 中完成，签名材料不进入公开仓库。全部构建都在 GitHub Actions 云端运行，本机只下载制品并执行独立验签。
+公开仓库只负责测试、静态分析、未签名 HAP 构建和来源清单生成。私有签名仓库的工作流模板已经准备好，`RongleXie/reelo-signing` 仍待 Actions 额度恢复后创建，签名材料不进入公开仓库。全部构建都在 GitHub Actions 云端运行，本机只下载制品并执行独立验签。
 
 推送至 main（纯文档和 Trellis 更新除外）、向 main 提交 PR 时运行未签名构建。手动触发同一工作流时额外生成 Web 预览。公开构建产物包含未签名 HAP、来源清单和 SHA256SUMS，来源清单记录运行编号、提交、工具链版本、未签名 HAP 摘要以及包内三项代码摘要。
 
@@ -34,7 +34,7 @@ gh run download RUN_ID -n reelo-web -D build/web
 
 ## 私有仓库开发签名
 
-签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。模板在创建私有仓库后复制为正式工作流，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。
+签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。创建私有仓库后再复制为正式工作流，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。当前私有仓库尚未创建，公开仓库不会生成签名 HAP。
 
 签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用 `hap-sign-tool.jar` 的本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
 
@@ -75,7 +75,7 @@ Web 预览通过本机代理加载真实目录和封面，刷新后内存片库�
 
 2026-12-13 的记录核验了真实推荐、跨页搜索、分类、详情、两集媒体响应、Web 三档六页布局、断网重试及两个浏览器间的片库合并。2026-12-14，SUP-AL90 覆盖安装 955bc943 开发包，已见第 2 集画面、暂停拖动到 01:01 和重启后的续看进度。
 
-2026-12-15，提交 `4137809` 的 [自动构建](https://github.com/RongleXie/reelo/actions/runs/49503334645) 和 [手动开发签名](https://github.com/RongleXie/reelo/actions/runs/49503651947) 通过。下载后独立验证了 HAP 的 debug Profile、两份制品的 SHA-256 以及 App Pack 内外模块的 ARM64 应用代码。两集音画、准确续播位置、远程切集、后台恢复、平板、电视和多设备同步待实机验收。当前交付改为开发签名 HAP，不再要求 Testing Only 上传，设备安装与覆盖升级仍待真机验收。
+2026-12-17，公开提交 `a13efe6` 的 [云端构建](https://github.com/RongleXie/reelo/actions/runs/49838911423) 通过 153 项 Flutter 测试、24 项打包脚本测试、静态分析、格式检查和未签名 ARM64 HAP 构建。来源清单绑定运行编号、提交、工具链和 HAP SHA-256。开发签名仓库尚未创建，因此当前公开交付物是未签名 HAP。两集音画、准确续播位置、远程切集、后台恢复、平板、电视、多设备同步、签名安装和覆盖升级仍待对应环境验收。Testing Only 上传已取消。
 
 ## 主要目录
 
