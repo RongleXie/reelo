@@ -24,17 +24,33 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - name: Validate dispatch payload
+        env:
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_READ_TOKEN }}
         shell: pwsh
         run: |
           if ($env:PUBLIC_RUN_ID -notmatch '^[0-9]+$') { throw 'Invalid public run id' }
           if ($env:SOURCE_COMMIT -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid source commit' }
           if ($env:EXPECTED_SHA256 -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid unsigned HAP digest' }
+          $run = gh api "repos/$env:PUBLIC_REPOSITORY/actions/runs/$env:PUBLIC_RUN_ID" | ConvertFrom-Json
+          if ($run.head_repository.full_name -ne $env:PUBLIC_REPOSITORY) { throw 'Run repository mismatch' }
+          if ($run.head_branch -ne 'main') { throw 'Signing only accepts runs from main' }
+          if ($run.head_sha -ne $env:SOURCE_COMMIT.ToLowerInvariant()) { throw 'Run commit mismatch' }
+          if ($run.event -notin @('push', 'workflow_dispatch')) { throw 'Unsupported source run event' }
+          if ($run.path -ne '.github/workflows/build.yml') { throw 'Unexpected source workflow' }
+          if ($run.status -ne 'completed' -or $run.conclusion -ne 'success') { throw 'Source run did not succeed' }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: RongleXie/reelo
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: public-source
+          token: ${{ secrets.PUBLIC_REPO_READ_TOKEN }}
+          persist-credentials: false
       - name: Download unsigned HAP from the public repository
         env:
-          GH_TOKEN: ${{ secrets.REVIEWS_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.PUBLIC_REPO_READ_TOKEN }}
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -47,28 +63,56 @@ jobs:
           if ($manifest.source.repository -ne $env:PUBLIC_REPOSITORY) { throw 'Provenance repository mismatch' }
           if ($manifest.source.runId -ne $env:PUBLIC_RUN_ID) { throw 'Provenance run mismatch' }
           if ($manifest.source.commit -ne $env:SOURCE_COMMIT.ToLowerInvariant()) { throw 'Provenance commit mismatch' }
+          if ($manifest.schema -ne 1) { throw 'Unsupported provenance schema' }
+          if ($manifest.artifact.file -ne 'entry-default-unsigned.hap') { throw 'Unexpected unsigned HAP name' }
           if ($manifest.artifact.sha256 -ne $actual) { throw 'Provenance digest mismatch' }
-      - name: Restore HarmonyOS CLI
+          $checksumLine = "$actual  hap/entry-default-unsigned.hap"
+          if ((Get-Content incoming/SHA256SUMS) -notcontains $checksumLine) { throw 'SHA256SUMS mismatch' }
+      - name: Download HarmonyOS CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450/ohos-sdk-windows-amd64.zip
+          curl -fsSL --retry 3 -o /d/ohos.aa "$url.aa"
+          curl -fsSL --retry 3 -o /d/ohos.ab "$url.ab"
+          cat /d/ohos.aa /d/ohos.ab > /d/ohos.zip
+          rm /d/ohos.aa /d/ohos.ab
+      - name: Verify and extract HarmonyOS CLI
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          curl.exe -fsSL -o D:\ohos.zip https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450/ohos-sdk-windows-amd64.zip
           $expected = 'f06c201322dbfc8219ef845ee357ccff7cdda3c183b441cb1314aed42684697d'
           if ((Get-FileHash D:\ohos.zip).Hash.ToLowerInvariant() -ne $expected) { throw 'HarmonyOS CLI checksum mismatch' }
           7z x D:\ohos.zip -oD:\ -y -bso0
+          if (!(Test-Path "$env:DEVECO_STUDIO_HOME\tool\jre\bin\java.exe") -and
+              !(Test-Path "$env:DEVECO_STUDIO_HOME\jre\bin\java.exe")) {
+            throw 'Missing HarmonyOS CLI Java runtime'
+          }
       - name: Sign and verify the unsigned HAP
         env:
           REELO_DEVELOPMENT_SIGNING: ${{ secrets.REELO_DEVELOPMENT_SIGNING }}
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -B tool/sign_hap.py --studio $env:DEVECO_STUDIO_HOME --input incoming/hap/entry-default-unsigned.hap --output signed/entry-default-signed.hap --expected-sha256 $env:EXPECTED_SHA256
+          $report = python -B tool/sign_hap.py --studio $env:DEVECO_STUDIO_HOME --input ../incoming/hap/entry-default-unsigned.hap --output signed/entry-default-signed.hap --expected-sha256 $env:EXPECTED_SHA256 | ConvertFrom-Json
+          $source = Get-Content -Raw ../incoming/hap/provenance.json | ConvertFrom-Json
+          $delivery = [ordered]@{
+            schema = 1
+            source = $source.source
+            toolchain = $source.toolchain
+            unsigned = $source.artifact
+            signed = [ordered]@{ file = 'entry-default-signed.hap'; sha256 = $report.signed.sha256; profile = $report.profile }
+            signingRunId = $env:GITHUB_RUN_ID
+          }
+          $delivery | ConvertTo-Json -Depth 12 | Set-Content signed/provenance.json -Encoding utf8
           Get-FileHash signed/entry-default-signed.hap | ForEach-Object { "$($_.Hash.ToLowerInvariant())  entry-default-signed.hap" } | Set-Content signed/SHA256SUMS -Encoding ascii
+        working-directory: public-source
       - uses: actions/upload-artifact@v4
         with:
           name: reelo-ohos-signed
           path: |
-            signed/*.hap
-            signed/SHA256SUMS
+            public-source/signed/*.hap
+            public-source/signed/provenance.json
+            public-source/signed/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

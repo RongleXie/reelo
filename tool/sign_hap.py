@@ -95,6 +95,12 @@ def load_passwords(signing_dir, material):
 
 
 def build_sign_command(studio, material, store_password, key_password, source_hap, destination):
+    compatible_sdk = reelo_hap.read_json(reelo_hap.ROOT / 'toolchain.json')['ohos'][
+        'compatibleSdkVersion'
+    ]
+    match = re.search(r'\((\d+)\)$', compatible_sdk)
+    if not match:
+        raise ValueError('Cannot derive compatible API version from toolchain.json')
     java, jar = reelo_hap.signing_tool(studio)
     return [
         str(java), '-jar', str(jar),
@@ -109,7 +115,7 @@ def build_sign_command(studio, material, store_password, key_password, source_ha
         '-keystorePwd', store_password,
         '-outFile', str(destination),
         '-signCode', '1',
-        '-compatibleVersion', '17',
+        '-compatibleVersion', match.group(1),
     ]
 
 

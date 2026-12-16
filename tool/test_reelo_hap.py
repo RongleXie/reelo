@@ -366,7 +366,12 @@ class SignHapTests(unittest.TestCase):
         self.assertEqual(pairs['-keystorePwd'], 'store-secret')
         self.assertEqual(pairs['-signAlg'], 'SHA256withECDSA')
         self.assertEqual(pairs['-signCode'], '1')
-        self.assertEqual(pairs['-compatibleVersion'], '17')
+        self.assertEqual(
+            pairs['-compatibleVersion'],
+            reelo_hap.read_json(reelo_hap.ROOT / 'toolchain.json')['ohos'][
+                'compatibleSdkVersion'
+            ].rsplit('(', 1)[1].rstrip(')'),
+        )
 
     def test_diagnostic_hides_passwords(self):
         message = sign_hap.diagnostic('ERROR: 11011005 password failed for a-secret-value')
