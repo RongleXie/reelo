@@ -88,6 +88,7 @@ jobs:
               !(Test-Path "$env:DEVECO_STUDIO_HOME\jre\bin\java.exe")) {
             throw 'Missing HarmonyOS CLI Java runtime'
           }
+          "$env:DEVECO_STUDIO_HOME\tool\node" >> $env:GITHUB_PATH
       - name: Sign and verify the unsigned HAP
         env:
           REELO_DEVELOPMENT_SIGNING: ${{ secrets.REELO_DEVELOPMENT_SIGNING }}

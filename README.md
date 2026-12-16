@@ -34,7 +34,7 @@ gh run download RUN_ID -n reelo-web -D build/web
 
 ## 私有仓库开发签名
 
-签名仓库的工作流模板见 [.github/workflows/reelo-signing.example.yml](.github/workflows/reelo-signing.example.yml)。模板在创建私有仓库后复制为正式工作流，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。
+签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。模板在创建私有仓库后复制为正式工作流，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。
 
 签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用 `hap-sign-tool.jar` 的本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
 
