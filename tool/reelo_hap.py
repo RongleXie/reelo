@@ -465,7 +465,6 @@ def main():
         studio = args.studio.resolve()
         CACHE.mkdir(exist_ok=True)
         report = check_artifact(hap)
-        report['profile'] = verify_signature(studio, hap)
         print(json.dumps(report, indent=2))
         return
     if not args.studio or (not verifying and not args.flutter):
