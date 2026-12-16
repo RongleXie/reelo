@@ -664,22 +664,67 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 child: SizedBox(
                   width: height * 9 / 16,
                   height: height,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(15),
-                    child: video,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.black,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .12),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .35),
+                          blurRadius: 26,
+                          offset: const Offset(0, 14),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(17),
+                      child: video,
+                    ),
                   ),
                 ),
               );
               final panel = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  controls,
-                  const SizedBox(height: 10),
-                  _EpisodeSelection(
-                    work: work,
-                    selectedId: episode.id,
-                    replaceRoute: true,
-                    onSelect: _selectEpisode,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest
+                          .withValues(alpha: .48),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .06),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                      child: controls,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surface.withValues(alpha: .76),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .06),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                      child: _EpisodeSelection(
+                        work: work,
+                        selectedId: episode.id,
+                        replaceRoute: true,
+                        onSelect: _selectEpisode,
+                      ),
+                    ),
                   ),
                 ],
               );
