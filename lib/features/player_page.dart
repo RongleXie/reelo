@@ -477,6 +477,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               .toDouble()
         : 0.0;
     final header = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
           tooltip: _fullscreen ? '退出全屏' : '返回详情',
@@ -487,7 +488,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 : Icons.arrow_back_rounded,
           ),
         ),
-        Expanded(
+        Flexible(
           child: Text(
             _fullscreen ? '${work.title} · $episodeLabel' : work.title,
             maxLines: 1,
@@ -651,15 +652,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth > 720;
+              final compact =
+                  constraints.maxWidth < 360 ||
+                  MediaQuery.textScalerOf(context).scale(1) > 1.35;
               final viewport = MediaQuery.sizeOf(context).height;
               // Leave room for controls and the first episode row on short phones.
               final maxHeight = wide
                   ? 620.0
-                  : (viewport - 375).clamp(180.0, 520.0);
-              final height = (viewport * (wide ? 0.72 : 0.52)).clamp(
-                180.0,
-                maxHeight,
-              );
+                  : (viewport - (compact ? 430 : 375)).clamp(180.0, 520.0);
+              final height =
+                  (viewport *
+                          (wide
+                              ? 0.72
+                              : compact
+                              ? 0.40
+                              : 0.52))
+                      .clamp(180.0, maxHeight);
               final frame = Center(
                 child: SizedBox(
                   width: height * 9 / 16,
@@ -686,7 +694,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   ),
                 ),
               );
-              final panel = Column(
+              final decoratedPanel = Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   DecoratedBox(
@@ -728,6 +736,21 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   ),
                 ],
               );
+              final panel = compact
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        controls,
+                        const SizedBox(height: 10),
+                        _EpisodeSelection(
+                          work: work,
+                          selectedId: episode.id,
+                          replaceRoute: true,
+                          onSelect: _selectEpisode,
+                        ),
+                      ],
+                    )
+                  : decoratedPanel;
               if (wide) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -739,7 +762,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 );
               }
               return Column(
-                children: [frame, const SizedBox(height: 17), panel],
+                children: [
+                  frame,
+                  SizedBox(height: compact ? 8 : 17),
+                  panel,
+                ],
               );
             },
           ),
