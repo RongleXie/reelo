@@ -12,8 +12,12 @@ import subprocess
 import sys
 import tempfile
 
-from tool import reelo_hap
-from tool.prepare_signing import restore_signing
+if __package__:
+    from . import reelo_hap
+    from .prepare_signing import restore_signing
+else:
+    import reelo_hap
+    from prepare_signing import restore_signing
 
 COMPONENT = bytes((49, 243, 9, 115, 214, 175, 91, 184, 211, 190, 177, 88, 101, 131, 192, 119))
 MATERIAL_DIRS = ('fd', 'ac', 'ce')
@@ -26,7 +30,7 @@ def _xor(left, right):
 
 
 def _node_decrypt_bytes(node, work_key, encoded):
-    if len(encoded) < 32 or len(encoded) % 2:
+    if len(encoded) < 32:
         raise ValueError('DevEco password material is invalid')
     script = r'''
 const crypto = require('crypto');
