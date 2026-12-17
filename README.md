@@ -20,7 +20,7 @@ Flutter 分支固定在 `eb3be16003d73e42d2e45657278473c00fb91355`，上游为 h
 
 ## GitHub Actions 云构建与签名分工
 
-公开仓库只负责测试、静态分析、未签名 HAP 构建和来源清单生成。私有签名仓库 `RongleXie/reelo-signing` 已创建并配置签名 Secret，正式签名工作流仍待 GitHub Token 恢复 `workflow` 权限后注册，签名材料不进入公开仓库。全部构建都在 GitHub Actions 云端运行，本机只下载制品并执行独立验签。
+公开仓库只负责测试、静态分析、未签名 HAP 构建和来源清单生成。私有签名仓库 `RongleXie/reelo-signing` 已创建，签名 Secret 已配置，私有 workflow 已注册并将签名实现保留在私有仓库。签名运行当前受 GitHub 账户计费状态阻塞，签名材料不进入公开仓库。全部构建都在 GitHub Actions 云端运行，本机只下载制品并执行独立验签。
 
 推送至 main（纯文档和 Trellis 更新除外）、向 main 提交 PR 时运行未签名构建。手动触发同一工作流时额外生成 Web 预览。公开构建产物包含未签名 HAP、来源清单和 SHA256SUMS，来源清单记录运行编号、提交、工具链版本、未签名 HAP 摘要以及包内三项代码摘要。
 
@@ -34,7 +34,7 @@ gh run download RUN_ID -n reelo-web -D build/web
 
 ## 私有仓库开发签名
 
-签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已经创建，仍需将模板注册为 `.github/workflows/sign-reelo.yml`。触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。公开仓库不会生成签名 HAP。
+签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已注册 `.github/workflows/sign-reelo.yml`，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。公开仓库不会生成签名 HAP。最近一次签名运行因 GitHub 账户付款或 spending limit 状态而未获得 Runner，相关详情见本地迭代计划。
 
 签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用 `hap-sign-tool.jar` 的本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
 
@@ -75,7 +75,7 @@ Web 预览通过本机代理加载真实目录和封面，刷新后内存片库�
 
 2026-12-13 的记录核验了真实推荐、跨页搜索、分类、详情、两集媒体响应、Web 三档六页布局、断网重试及两个浏览器间的片库合并。2026-12-14，SUP-AL90 覆盖安装 955bc943 开发包，已见第 2 集画面、暂停拖动到 01:01 和重启后的续看进度。
 
-2026-12-17，代码构建基线 `36af86d` 的[云端构建](https://github.com/RongleXie/reelo/actions/runs/49942785713)通过 153 项 Flutter 测试、24 项打包脚本测试、静态分析、格式检查和未签名 ARM64 HAP 构建。随后 `d0379c7` 只同步了交付文档。来源清单绑定运行编号、代码提交、工具链和 HAP SHA-256，未签名 HAP 与 Web 预览制品仍未过期。私有签名仓库已经创建并配置 Secret，但签名 workflow 尚未注册，因此当前公开交付物仍是未签名 HAP。两集音画、准确续播位置、远程切集、后台恢复、平板、电视、多设备同步、签名安装和覆盖升级仍待对应环境验收。Testing Only 上传已取消。
+2026-12-17，代码构建基线 `36af86d` 的[云端构建](https://github.com/RongleXie/reelo/actions/runs/49942785713)通过 153 项 Flutter 测试、24 项打包脚本测试、静态分析、格式检查和未签名 ARM64 HAP 构建。随后文档提交用于同步交付状态。来源清单绑定运行编号、代码提交、工具链和 HAP SHA-256，未签名 HAP 与 Web 预览制品仍未过期。私有签名 workflow 已注册，但当前公开交付物仍是未签名 HAP。两集音画、准确续播位置、远程切集、后台恢复、平板、电视、多设备同步、签名安装和覆盖升级仍待对应环境验收。Testing Only 上传已取消。
 
 ## 主要目录
 
