@@ -261,14 +261,16 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                 end: Alignment.bottomRight,
                 colors: [
                   Theme.of(context).colorScheme.surface,
-                  Theme.of(context).colorScheme.surfaceContainerHighest
-                      .withValues(alpha: .72),
+                  Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
                 ],
               ),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant
-                    .withValues(alpha: .82),
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: .82),
               ),
               boxShadow: [
                 BoxShadow(
@@ -597,8 +599,9 @@ class _GenreFilterChip extends StatelessWidget {
             border: Border.all(
               color: selected
                   ? Colors.white.withValues(alpha: .16)
-                  : Theme.of(context).colorScheme.outlineVariant
-                        .withValues(alpha: .72),
+                  : Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: .72),
             ),
             boxShadow: selected
                 ? [
