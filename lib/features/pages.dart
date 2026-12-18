@@ -798,50 +798,36 @@ class _LibraryTab extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    Color? background;
-    if (selected) {
-      if (theme.brightness == Brightness.light) {
-        background = theme.colorScheme.surface;
-      } else {
-        background = Color.lerp(const Color(0xFF24262D), reeloAccent, .10);
-      }
-    }
-    return Expanded(
-      child: TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          foregroundColor: selected
-              ? theme.colorScheme.onSurface
-              : theme.colorScheme.onSurfaceVariant,
-          backgroundColor: background,
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          shape: const StadiumBorder(),
-        ),
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 7,
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            Text(
-              '$count',
-              style: TextStyle(
-                fontSize: 13,
-                color: selected ? theme.colorScheme.primary : null,
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => Expanded(
+    child: TextButton(
+      onPressed: onTap,
+      style: TextButton.styleFrom(
+        foregroundColor: selected
+            ? Theme.of(context).colorScheme.onSurface
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+        backgroundColor: selected ? const Color(0xFF2A242C) : null,
+        padding: const EdgeInsets.symmetric(vertical: 13),
+        shape: const StadiumBorder(),
       ),
-    );
-  }
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 7,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 13,
+              color: selected ? Theme.of(context).colorScheme.primary : null,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _SavedWorks extends ConsumerStatefulWidget {
