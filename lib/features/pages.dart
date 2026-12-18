@@ -805,7 +805,11 @@ class _LibraryTab extends StatelessWidget {
         foregroundColor: selected
             ? Theme.of(context).colorScheme.onSurface
             : Theme.of(context).colorScheme.onSurfaceVariant,
-        backgroundColor: selected ? const Color(0xFF2A242C) : null,
+        backgroundColor: selected
+            ? Theme.of(context).brightness == Brightness.light
+                  ? Theme.of(context).colorScheme.surface
+                  : const Color(0xFF24262D)
+            : Colors.transparent,
         padding: const EdgeInsets.symmetric(vertical: 13),
         shape: const StadiumBorder(),
       ),
