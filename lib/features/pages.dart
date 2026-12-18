@@ -807,12 +807,12 @@ class _LibraryTab extends StatelessWidget {
             : Theme.of(context).colorScheme.onSurfaceVariant,
         backgroundColor: selected
             ? Theme.of(context).brightness == Brightness.light
-                          ? Theme.of(context).colorScheme.surface
-                          : Color.lerp(
-                              const Color(0xFF24262D),
-                              reeloAccent,
-                              .10,
-                            )
+                  ? Theme.of(context).colorScheme.surface
+                  : Color.lerp(
+                      const Color(0xFF24262D),
+                      reeloAccent,
+                      .10,
+                    )
             : Colors.transparent,
         padding: const EdgeInsets.symmetric(vertical: 13),
         shape: const StadiumBorder(),
