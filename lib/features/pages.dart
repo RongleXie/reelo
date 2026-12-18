@@ -62,6 +62,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   late final ScrollController _scroll;
   final _searchController = TextEditingController();
   Timer? _searchDebounce;
+  String _queryText = '';
   String _query = '';
   String _genre = '';
   String _mood = '';
@@ -90,6 +91,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       _genre = _session.genre;
       _mood = _session.mood;
       _page = _session.page;
+      _queryText = _session.query;
       _hasMore = _session.hasMore;
       _searchController.text = _query;
       _results = Future.value(_session.results);
@@ -174,6 +176,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   void _setSearch(String value, {bool immediate = false}) {
     _searchDebounce?.cancel();
     _catalog.cancelSearch();
+    if (_queryText != value) {
+      setState(() => _queryText = value);
+    }
     if (immediate && value.trim().isNotEmpty) {
       _saveLibraryChange(
         context,
@@ -202,6 +207,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     _catalog.cancelSearch();
     _searchController.clear();
     setState(() {
+      _queryText = '';
       _query = '';
       _genre = genre;
       _mood = '';
@@ -309,7 +315,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  suffixIcon: _searchController.text.isEmpty
+                  suffixIcon: _queryText.isEmpty
                       ? null
                       : IconButton(
                           tooltip: '清空搜索',
