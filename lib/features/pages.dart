@@ -800,11 +800,14 @@ class _LibraryTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final background = selected
-        ? theme.brightness == Brightness.light
-            ? theme.colorScheme.surface
-            : Color.lerp(const Color(0xFF24262D), reeloAccent, .10)
-        : Colors.transparent;
+    Color? background;
+    if (selected) {
+      if (theme.brightness == Brightness.light) {
+        background = theme.colorScheme.surface;
+      } else {
+        background = Color.lerp(const Color(0xFF24262D), reeloAccent, .10);
+      }
+    }
     return Expanded(
       child: TextButton(
         onPressed: onTap,
