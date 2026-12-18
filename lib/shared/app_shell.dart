@@ -335,26 +335,18 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget? _buildLibraryNotice(AsyncValue<bool> hydration) {
     if (_libraryNoticeDismissed) return null;
     if (hydration.hasError) {
-      return MaterialBanner(
-        content: const Text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'),
-        actions: [
-          TextButton(onPressed: _dismissLibraryNotice, child: const Text('关闭')),
-          TextButton(
-            onPressed: _retryLibraryHydration,
-            child: const Text('重试'),
-          ),
-        ],
+      return _LibraryNotice(
+        message: '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。',
+        action: '重试',
+        onAction: _retryLibraryHydration,
+        onDismiss: _dismissLibraryNotice,
       );
     }
     if (hydration.asData?.value == true) {
-      return MaterialBanner(
-        content: const Text('本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。'),
-        actions: [
-          TextButton(
-            onPressed: _dismissLibraryNotice,
-            child: const Text('知道了'),
-          ),
-        ],
+      return _LibraryNotice(
+        message: '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。',
+        action: '知道了',
+        onDismiss: _dismissLibraryNotice,
       );
     }
     return null;
@@ -371,6 +363,61 @@ class _AppShellState extends ConsumerState<AppShell> {
       // The refreshed provider keeps the retry banner visible on failure.
     }
     if (mounted) ref.invalidate(libraryHydrationProvider);
+  }
+}
+
+class _LibraryNotice extends StatelessWidget {
+  const _LibraryNotice({
+    required this.message,
+    required this.action,
+    required this.onDismiss,
+    this.onAction,
+  });
+
+  final String message;
+  final String action;
+  final VoidCallback onDismiss;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      label: message,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.info_outline_rounded, color: colors.primary, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                message,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(height: 1.4),
+              ),
+            ),
+            TextButton(onPressed: onAction ?? onDismiss, child: Text(action)),
+            IconButton(
+              tooltip: '关闭提示',
+              onPressed: onDismiss,
+              icon: const Icon(Icons.close_rounded, size: 18),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
