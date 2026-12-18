@@ -261,6 +261,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                                               alpha: 0.13,
                                             ),
                                           ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.white.withValues(
+                                                alpha: dark ? .05 : .42,
+                                              ),
+                                              blurRadius: 1,
+                                              offset: const Offset(0, -1),
+                                            ),
+                                          ],
                                         ),
                                         child: navigation,
                                       ),

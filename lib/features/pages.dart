@@ -256,33 +256,67 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           const SizedBox(height: 18),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Theme.of(context).colorScheme.surface,
+                  Theme.of(context).colorScheme.surfaceContainerHighest
+                      .withValues(alpha: .72),
+                ],
+              ),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+                color: Theme.of(context).colorScheme.outlineVariant
+                    .withValues(alpha: .82),
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .12),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            child: TextField(
-              controller: _searchController,
-              onChanged: _setSearch,
-              onSubmitted: (value) => _setSearch(value, immediate: true),
-              maxLength: 100,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                counterText: '',
-                hintText: '搜索你想看的故事',
-                prefixIcon: const Icon(Icons.search_rounded),
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                suffixIcon: IconButton(
-                  tooltip: '清空搜索',
-                  onPressed: () {
-                    _searchController.clear();
-                    _setSearch('', immediate: true);
-                  },
-                  icon: const Icon(Icons.close_rounded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: TextField(
+                controller: _searchController,
+                onChanged: _setSearch,
+                onSubmitted: (value) => _setSearch(value, immediate: true),
+                maxLength: 100,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: '搜索剧名、题材或关键词',
+                  prefixIcon: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: reeloAccent.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.search_rounded,
+                        size: 19,
+                        color: reeloAccent,
+                      ),
+                    ),
+                  ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空搜索',
+                          onPressed: () {
+                            _searchController.clear();
+                            _setSearch('', immediate: true);
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
                 ),
               ),
             ),
@@ -548,8 +582,33 @@ class _GenreFilterChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? const Color(0xFF39313B) : Colors.transparent,
+            gradient: selected
+                ? LinearGradient(
+                    colors: [
+                      reeloAccent.withValues(alpha: .96),
+                      Color.lerp(reeloAccent, const Color(0xFF9B315A), .42)!,
+                    ],
+                  )
+                : null,
+            color: selected
+                ? null
+                : Theme.of(context).colorScheme.surface.withValues(alpha: .56),
             borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: selected
+                  ? Colors.white.withValues(alpha: .16)
+                  : Theme.of(context).colorScheme.outlineVariant
+                        .withValues(alpha: .72),
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: reeloAccent.withValues(alpha: .22),
+                      blurRadius: 14,
+                      offset: const Offset(0, 5),
+                    ),
+                  ]
+                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -748,8 +807,12 @@ class _LibraryTab extends StatelessWidget {
             : Theme.of(context).colorScheme.onSurfaceVariant,
         backgroundColor: selected
             ? Theme.of(context).brightness == Brightness.light
-                  ? Theme.of(context).colorScheme.surface
-                  : const Color(0xFF24262D)
+                          ? Theme.of(context).colorScheme.surface
+                          : Color.lerp(
+                              const Color(0xFF24262D),
+                              reeloAccent,
+                              .10,
+                            )
             : Colors.transparent,
         padding: const EdgeInsets.symmetric(vertical: 13),
         shape: const StadiumBorder(),
@@ -2065,7 +2128,7 @@ class PosterCard extends ConsumerWidget {
                           right: 8,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.52),
+                              color: Colors.black.withValues(alpha: 0.58),
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.18),
@@ -2077,6 +2140,34 @@ class PosterCard extends ConsumerWidget {
                                 Icons.bookmark_rounded,
                                 size: 14,
                                 color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (savedEpisode != null)
+                        Positioned(
+                          left: 8,
+                          top: 8,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: .48),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: .14),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                '第 ${savedEpisode.number} 集',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
