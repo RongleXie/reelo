@@ -37,7 +37,12 @@ Future<void> _openBackupDialog(
     ),
   );
   await tester.tap(find.text('完整备份与恢复'));
-  await tester.pumpAndSettle();
+  await _pumpDialogTransition(tester);
+}
+
+Future<void> _pumpDialogTransition(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 String _backupCode() => LibraryBackup.encode(
@@ -53,9 +58,9 @@ String _backupCode() => LibraryBackup.encode(
 
 Future<void> _confirmRestore(WidgetTester tester) async {
   await tester.tap(find.text('恢复备份'));
-  await tester.pumpAndSettle();
+  await _pumpDialogTransition(tester);
   await tester.tap(find.text('恢复'));
-  await tester.pumpAndSettle();
+  await _pumpDialogTransition(tester);
 }
 
 void main() {
@@ -75,7 +80,7 @@ void main() {
 
     await _openBackupDialog(tester, container);
     await tester.enterText(find.byType(TextField), _backupCode());
-    await tester.pumpAndSettle();
+    await _pumpDialogTransition(tester);
     expect(find.textContaining('已解析 1 部收藏'), findsOneWidget);
 
     await _confirmRestore(tester);
@@ -106,7 +111,7 @@ void main() {
 
     await _openBackupDialog(tester, container);
     await tester.enterText(find.byType(TextField), _backupCode());
-    await tester.pumpAndSettle();
+    await _pumpDialogTransition(tester);
     store.failWrites = true;
     await _confirmRestore(tester);
 
