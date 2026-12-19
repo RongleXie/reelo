@@ -934,7 +934,7 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
         final followedCounts = ref.watch(
           libraryProvider.select((library) => library.followedEpisodeCounts),
         );
-        final columns = widget.history
+        final columns = widget.history || widget.followed
             ? 1
             : compact
             ? (constraints.maxWidth / 86).floor().clamp(3, 8)
@@ -1407,7 +1407,7 @@ class ProfilePage extends ConsumerWidget {
                       context: context,
                       builder: (dialogContext) => AlertDialog(
                         title: const Text('清除观看数据？'),
-                        content: const Text('这会删除本机保存的收藏和观看进度，且无法恢复。'),
+                        content: const Text('这会删除本机收藏、追剧和观看进度，且无法恢复。'),
                         actions: [
                           TextButton(
                             onPressed: () =>

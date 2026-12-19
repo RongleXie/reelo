@@ -500,7 +500,7 @@ void main() {
     await tap(tester, find.text('清除观看数据'));
     await tap(tester, find.text('清除'));
     expect(find.text('观看数据已清除'), findsOneWidget);
-    expect(find.text('0'), findsNWidgets(2));
+    expect(find.text('0'), findsNWidgets(3));
     final restored = create(DemoCatalogRepository());
     await restored.read(libraryProvider.notifier).ensureReady();
     expect(restored.read(libraryProvider).favoriteWorkIds, isEmpty);

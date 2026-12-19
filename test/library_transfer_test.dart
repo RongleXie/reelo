@@ -253,7 +253,7 @@ void main() {
         [
           'summer-letter',
           'summer-letter-01',
-          5,
+          5000,
           45,
           DateTime.utc(2026, 12, 18).microsecondsSinceEpoch,
         ],
@@ -386,7 +386,13 @@ void main() {
       await controller.mergeTransfer(transfer);
       await controller.mergeTransfer(
         LibraryTransfer.decode(
-          LibraryTransfer.encode(older.copyWith(favoriteWorkIds: {_id})),
+          LibraryTransfer.encode(
+            older.copyWith(
+              favoriteWorkIds: {_id},
+              followedWorkIds: const {},
+              followedEpisodeCounts: const {},
+            ),
+          ),
         ),
       );
       expect(container.read(libraryProvider), same(before));
