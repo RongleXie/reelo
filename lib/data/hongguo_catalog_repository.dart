@@ -337,7 +337,17 @@ class HongguoCatalogRepository
     final raw = data['backup_urls'] ?? data['play_urls'] ?? data['urls'];
     if (raw is! List) return const [];
     final result = <MediaVariant>[];
+    final usedIds = <String>{'main'};
+    String nextVariantId() {
+      var index = result.length + 1;
+      while (usedIds.contains('variant-$index')) {
+        index++;
+      }
+      return 'variant-$index';
+    }
+
     for (final value in raw) {
+      if (result.length >= 8) break;
       final rawUrl = value is String
           ? value
           : value is Map
@@ -355,14 +365,27 @@ class HongguoCatalogRepository
       final quality = value is Map && value['quality'] is num
           ? (value['quality'] as num).toInt()
           : null;
-      final label = value is Map && value['label'] is String
-          ? value['label'] as String
+      if (quality != null && (quality < 1 || quality > 8192)) continue;
+      final rawLabel = value is Map && value['label'] is String
+          ? (value['label'] as String).trim()
           : quality == null
           ? '备用线路'
           : '${quality}P';
+      final label = rawLabel.isEmpty || rawLabel.length > 40
+          ? (quality == null ? '备用线路' : '${quality}P')
+          : rawLabel;
+      final rawId = value is Map ? value['id'] : null;
+      final requestedId = rawId is String ? rawId.trim() : '';
+      final variantId =
+          requestedId.isNotEmpty &&
+              requestedId.length <= 100 &&
+              !usedIds.contains(requestedId)
+          ? requestedId
+          : nextVariantId();
+      usedIds.add(variantId);
       result.add(
         MediaVariant(
-          id: 'variant-${result.length + 1}',
+          id: variantId,
           label: label,
           path: uri.toString(),
           mimeType: 'video/mp4',
