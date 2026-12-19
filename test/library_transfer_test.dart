@@ -254,7 +254,7 @@ void main() {
           'summer-letter',
           'summer-letter-01',
           5000,
-          45,
+          45000,
           DateTime.utc(2026, 12, 18).microsecondsSinceEpoch,
         ],
       ],
