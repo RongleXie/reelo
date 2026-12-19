@@ -395,26 +395,57 @@ class _LibraryNotice extends StatelessWidget {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: colors.outlineVariant),
         ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Icon(Icons.info_outline_rounded, color: colors.primary, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(height: 1.4),
-              ),
-            ),
-            TextButton(onPressed: onAction ?? onDismiss, child: Text(action)),
-            IconButton(
-              tooltip: '关闭提示',
-              onPressed: onDismiss,
-              icon: const Icon(Icons.close_rounded, size: 18),
-            ),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact =
+                constraints.maxWidth < 430 ||
+                MediaQuery.textScalerOf(context).scale(1) > 1.25;
+            final messageRow = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: colors.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(height: 1.4),
+                  ),
+                ),
+              ],
+            );
+            final actions = Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: onAction ?? onDismiss,
+                  child: Text(action),
+                ),
+                IconButton(
+                  tooltip: '关闭提示',
+                  onPressed: onDismiss,
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            );
+            return compact
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [messageRow, actions],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: messageRow),
+                      actions,
+                    ],
+                  );
+          },
         ),
       ),
     );
