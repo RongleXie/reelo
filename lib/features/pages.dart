@@ -712,6 +712,34 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
+  Future<void> _checkFollowedUpdates() async {
+    final followed = ref.read(libraryProvider).followedWorkIds;
+    if (followed.isEmpty) return;
+    final repository = ref.read(catalogRepositoryProvider);
+    final counts = <String, int>{};
+    for (final workId in followed) {
+      try {
+        final work = await repository.findWork(workId);
+        if (work != null) counts[workId] = work.episodes.length;
+      } catch (_) {
+        // A failed source lookup does not erase the last observed update state.
+      }
+    }
+    if (!mounted || counts.isEmpty) return;
+    try {
+      await ref
+          .read(libraryProvider.notifier)
+          .recordFollowedEpisodeCounts(counts);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已检查 ${counts.length} 部追剧')));
+      }
+    } catch (_) {
+      if (mounted) _showStorageFailure(context);
+    }
+  }
+
   late int _selected = widget.history ? 1 : 0;
 
   @override
@@ -777,6 +805,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     TextButton(
                       onPressed: () => _remove(clearHistory: true),
                       child: const Text('清空历史'),
+                    ),
+                  if (!_editing && _selected == 2)
+                    TextButton(
+                      onPressed: _checkFollowedUpdates,
+                      child: const Text('检查更新'),
                     ),
                   TextButton(
                     onPressed: () => setState(() {
