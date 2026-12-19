@@ -967,6 +967,11 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
         final followedCounts = ref.watch(
           libraryProvider.select((library) => library.followedEpisodeCounts),
         );
+        final latestFollowedCounts = ref.watch(
+          libraryProvider.select(
+            (library) => library.followedLatestEpisodeCounts,
+          ),
+        );
         final columns = widget.history || widget.followed
             ? 1
             : compact
@@ -1018,7 +1023,8 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                           if (widget.followed) {
                             return _FollowedWorkCard(
                               work: work,
-                              previousEpisodeCount: followedCounts[id],
+                              lastSeenEpisodeCount: followedCounts[id],
+                              latestEpisodeCount: latestFollowedCounts[id],
                             );
                           }
                           if (widget.history && progress != null) {
@@ -1117,17 +1123,19 @@ class _SavedWorkFailure extends StatelessWidget {
 class _FollowedWorkCard extends StatelessWidget {
   const _FollowedWorkCard({
     required this.work,
-    required this.previousEpisodeCount,
+    required this.lastSeenEpisodeCount,
+    required this.latestEpisodeCount,
   });
 
   final Work work;
-  final int? previousEpisodeCount;
+  final int? lastSeenEpisodeCount;
+  final int? latestEpisodeCount;
 
   @override
   Widget build(BuildContext context) {
+    final visibleLatest = latestEpisodeCount ?? work.episodes.length;
     final updated =
-        previousEpisodeCount != null &&
-        work.episodes.length > previousEpisodeCount!;
+        lastSeenEpisodeCount != null && visibleLatest > lastSeenEpisodeCount!;
     return Card(
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -1158,7 +1166,7 @@ class _FollowedWorkCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '当前公开 ${work.episodes.length} 集',
+                      '当前公开 ' + visibleLatest.toString() + ' 集',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 12,
