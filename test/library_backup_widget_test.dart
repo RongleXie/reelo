@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reelo/core/providers.dart';
@@ -91,6 +92,54 @@ void main() {
     expect(restored.playbackSpeed, 1.5);
     expect(store.data?['favoriteWorkIds'], ['rain-echo']);
   });
+
+  testWidgets(
+    'backup copies and reads the complete snapshot through clipboard',
+    (tester) async {
+      final store = _BackupStore();
+      final container = ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(libraryProvider.notifier);
+      await controller.ensureReady();
+      await controller.toggleFavorite('summer-letter');
+      await controller.rememberSearch('夏风');
+
+      String? clipboardText;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboardText = (call.arguments as Map)['text'] as String;
+        } else if (call.method == 'Clipboard.getData') {
+          return {'text': clipboardText};
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      await _openBackupDialog(tester, container);
+      await tester.tap(find.text('复制完整备份'));
+      await _pumpDialogTransition(tester);
+      expect(clipboardText, isNotNull);
+      final exported = LibraryBackup.decode(clipboardText!).snapshot;
+      expect(exported.favoriteWorkIds, {'summer-letter'});
+      expect(exported.searchHistory, ['夏风']);
+
+      clipboardText = _backupCode();
+      await tester.tap(find.text('从剪贴板读取备份'));
+      await _pumpDialogTransition(tester);
+      expect(find.textContaining('已解析 1 部收藏'), findsOneWidget);
+
+      await _confirmRestore(tester);
+      expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
+    },
+  );
 
   testWidgets('failed backup restore rolls back and can be retried', (
     tester,
