@@ -30,9 +30,7 @@ Future<void> _openBackupDialog(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        home: Scaffold(
-          body: ListView(children: [const LibraryBackupTile()]),
-        ),
+        home: Scaffold(body: ListView(children: [const LibraryBackupTile()])),
       ),
     ),
   );
