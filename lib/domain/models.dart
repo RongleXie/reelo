@@ -64,6 +64,7 @@ class MediaVariant {
     required this.mimeType,
     required this.headers,
     this.quality,
+    this.validUntil,
     this.isRemote = true,
   });
 
@@ -73,6 +74,7 @@ class MediaVariant {
   final String mimeType;
   final Map<String, String> headers;
   final int? quality;
+  final DateTime? validUntil;
   final bool isRemote;
 }
 

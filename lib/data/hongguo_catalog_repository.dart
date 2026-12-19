@@ -284,13 +284,18 @@ class HongguoCatalogRepository
     }
     final expiry = data['url_expire'];
     final clock = data['server_time'];
+    DateTime? sourceExpiresAt;
     if (expiry is num) {
       final now = _now();
-      final remaining =
-          expiry -
-          (clock is num ? clock : now.millisecondsSinceEpoch / 1000) -
-          5;
+      final serverSeconds = clock is num
+          ? clock
+          : now.millisecondsSinceEpoch / 1000;
+      final remaining = expiry - serverSeconds - 5;
       if (remaining <= 0) throw StateError('红果地址已过期，请重试');
+      sourceExpiresAt = DateTime.fromMillisecondsSinceEpoch(
+        ((expiry - serverSeconds) * 1000).round(),
+        isUtc: true,
+      );
       preparation?.validUntil = now.add(
         Duration(seconds: remaining.floor().clamp(0, 180)),
       );
@@ -302,8 +307,9 @@ class HongguoCatalogRepository
         path: uri.toString(),
         mimeType: 'video/mp4',
         headers: _headers(),
+        validUntil: sourceExpiresAt,
       ),
-      ..._mediaVariants(data, uri),
+      ..._mediaVariants(data, uri, sourceExpiresAt),
     ];
     final uniqueVariants = <String, MediaVariant>{
       for (final item in variants) item.path: item,
@@ -323,7 +329,11 @@ class HongguoCatalogRepository
     );
   }
 
-  List<MediaVariant> _mediaVariants(Map<String, Object?> data, Uri primary) {
+  List<MediaVariant> _mediaVariants(
+    Map<String, Object?> data,
+    Uri primary,
+    DateTime? validUntil,
+  ) {
     final raw = data['backup_urls'] ?? data['play_urls'] ?? data['urls'];
     if (raw is! List) return const [];
     final result = <MediaVariant>[];
@@ -358,6 +368,7 @@ class HongguoCatalogRepository
           mimeType: 'video/mp4',
           headers: _headers(),
           quality: quality,
+          validUntil: validUntil,
         ),
       );
     }

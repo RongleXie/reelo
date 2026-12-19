@@ -28,6 +28,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   StreamSubscription<PlaybackEvent>? _subscription;
   Work? _work;
   Episode? _episode;
+  MediaAsset? _asset;
   PlaybackEvent? _event;
   PlaybackEvent? _checkpoint;
   Future<void> Function(PlaybackEvent)? _persist;
@@ -155,15 +156,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     return '视频加载失败，请检查网络后重试';
   }
 
-  Future<void> _open() async {
+  Future<void> _open({
+    MediaAsset? assetOverride,
+    Duration? resumePosition,
+    bool autoPlay = true,
+  }) async {
     final attempt = ++_generation;
-    final request = _foreground ? Object() : null;
+    final request = _foreground && autoPlay ? Object() : null;
     _playRequest = request;
     _flushProgress();
     setState(() {
       _error = null;
       _work = null;
       _episode = null;
+      _asset = null;
       _event = null;
       _seekPosition = null;
       _lastSavedPosition = Duration.zero;
@@ -194,10 +200,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _fail(attempt, '此集已不可用，请重新选集');
         return;
       }
-      final asset = await catalog.findAsset(
-        episode.assetId,
-        cancellation: cancellation,
-      );
+      final asset =
+          assetOverride ??
+          await catalog.findAsset(episode.assetId, cancellation: cancellation);
       if (!_current(attempt)) return;
       if (asset == null || (!asset.isRemote && !asset.redistributable)) {
         _fail(attempt, '来源暂未提供此集，请重新选集');
@@ -230,6 +235,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _cancellation = null;
       _work = work;
       _episode = episode;
+      _asset = asset;
       _session = session;
       _subscription = session.events.listen(
         (event) => _onEvent(attempt, event),
@@ -241,11 +247,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         return;
       }
       final saved = library.progressByWorkId[work.id];
-      if (!_fromStart &&
+      Duration? targetPosition = resumePosition;
+      if (targetPosition == null &&
+          !_fromStart &&
           saved != null &&
           saved.episodeId == episode.id &&
           saved.fraction < 1) {
-        await session.seek(saved.position);
+        targetPosition = saved.position;
+      }
+      if (targetPosition != null) {
+        await session.seek(targetPosition);
         if (!_current(attempt)) return;
       }
       if (library.playbackSpeed != 1) {
@@ -511,6 +522,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           onPressed: _showPreferences,
           icon: const Icon(Icons.tune_rounded),
         ),
+        if (_asset?.hasVariants == true)
+          IconButton(
+            tooltip: '线路与画质',
+            onPressed: _showMediaVariants,
+            icon: const Icon(Icons.high_quality_outlined),
+          ),
         if (_fullscreen)
           IconButton(
             tooltip: '锁定屏幕',
@@ -1230,6 +1247,92 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           );
         },
       ),
+    );
+  }
+
+  Future<void> _showMediaVariants() async {
+    final asset = _asset;
+    if (asset == null || !asset.hasVariants) return;
+    final active = asset.variants
+        .where((variant) => variant.path == asset.path)
+        .firstOrNull;
+    final selected = await _panel<MediaVariant>(
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('播放线路与画质', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 16),
+          for (final variant in asset.variants)
+            RadioListTile<MediaVariant>(
+              value: variant,
+              groupValue: active,
+              title: Text(variant.label),
+              subtitle: variant.quality == null
+                  ? null
+                  : Text(variant.quality.toString() + 'P'),
+              onChanged: (value) {
+                if (value != null) Navigator.of(context).pop(value);
+              },
+            ),
+        ],
+      ),
+    );
+    if (mounted && selected != null) await _selectVariant(selected);
+  }
+
+  Future<void> _selectVariant(MediaVariant requested) async {
+    final source = _asset;
+    final session = _session;
+    final episode = _episode;
+    if (source == null || session == null || episode == null || _switching) {
+      return;
+    }
+    if (!source.variants.any((variant) => variant.id == requested.id)) return;
+
+    var currentAsset = source;
+    var selected = requested;
+    final expiry = requested.validUntil;
+    if (expiry != null && !expiry.isAfter(DateTime.now())) {
+      try {
+        final refreshed = await ref
+            .read(catalogRepositoryProvider)
+            .findAsset(episode.assetId);
+        if (refreshed == null) throw StateError('媒体地址已失效');
+        final freshVariant = refreshed.variants
+            .where((variant) => variant.id == requested.id)
+            .firstOrNull;
+        if (freshVariant == null) throw StateError('线路已失效');
+        selected = freshVariant;
+        currentAsset = refreshed;
+      } catch (_) {
+        _notify('线路已失效，请重试或重新选择剧集');
+        return;
+      }
+    }
+    if (!mounted || session != _session) return;
+    final position = session.position;
+    final wasPlaying = _event?.status == PlayerStatus.playing;
+    final persist = _persist;
+    setState(() => _switching = true);
+    if (persist != null) {
+      try {
+        await persist(session.currentEvent);
+      } catch (_) {
+        if (mounted) {
+          setState(() => _switching = false);
+          _showStorageFailure(context);
+        }
+        return;
+      }
+    }
+    if (!mounted || session != _session) return;
+    _checkpoint = null;
+    _fromStart = false;
+    await _open(
+      assetOverride: currentAsset.withVariant(selected),
+      resumePosition: position,
+      autoPlay: wasPlaying,
     );
   }
 
