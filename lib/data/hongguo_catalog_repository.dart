@@ -349,10 +349,10 @@ class HongguoCatalogRepository
           ? value['label'] as String
           : quality == null
           ? '备用线路'
-          : quality.toString() + 'P';
+          : '${quality}P';
       result.add(
         MediaVariant(
-          id: 'variant-' + (result.length + 1).toString(),
+          id: 'variant-${result.length + 1}',
           label: label,
           path: uri.toString(),
           mimeType: 'video/mp4',
