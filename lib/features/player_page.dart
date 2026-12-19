@@ -61,6 +61,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   int _generation = 0;
   double? _seekPosition;
   bool _dragging = false;
+  double _verticalDragDistance = 0;
   Timer? _seekDeadline;
   Duration? _queuedSeek;
   Duration _lastSavedPosition = Duration.zero;
@@ -841,11 +842,25 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       onLongPressStart: _locked ? null : (_) => _setBoost(true),
       onLongPressEnd: _locked ? null : (_) => _setBoost(false),
       onLongPressCancel: _locked ? null : () => _setBoost(false),
-      onVerticalDragEnd: !_fullscreen || _locked
+      onVerticalDragEnd: _locked
           ? null
           : (details) {
               final velocity = details.primaryVelocity ?? 0;
-              if (velocity.abs() > 180) _switchEpisode(velocity < 0 ? 1 : -1);
+              final distance = _verticalDragDistance.abs();
+              if (velocity.abs() > 180 && distance > 80) {
+                _switchEpisode(velocity < 0 ? 1 : -1);
+              }
+              _verticalDragDistance = 0;
+            },
+      onVerticalDragStart: _locked
+          ? null
+          : (_) {
+              _verticalDragDistance = 0;
+            },
+      onVerticalDragUpdate: _locked
+          ? null
+          : (details) {
+              _verticalDragDistance += details.delta.dy;
             },
       child: LayoutBuilder(
         builder: (context, constraints) {
