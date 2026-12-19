@@ -1257,25 +1257,27 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         .where((variant) => variant.path == asset.path)
         .firstOrNull;
     final selected = await _panel<MediaVariant>(
-      (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('播放线路与画质', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          for (final variant in asset.variants)
-            RadioListTile<MediaVariant>(
-              value: variant,
-              groupValue: active,
-              title: Text(variant.label),
-              subtitle: variant.quality == null
-                  ? null
-                  : Text(variant.quality.toString() + 'P'),
-              onChanged: (value) {
-                if (value != null) Navigator.of(context).pop(value);
-              },
-            ),
-        ],
+      (context) => RadioGroup<MediaVariant>(
+        groupValue: active,
+        onChanged: (value) {
+          if (value != null) Navigator.of(context).pop(value);
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('播放线路与画质', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            for (final variant in asset.variants)
+              RadioListTile<MediaVariant>(
+                value: variant,
+                title: Text(variant.label),
+                subtitle: variant.quality == null
+                    ? null
+                    : Text('${variant.quality}P'),
+              ),
+          ],
+        ),
       ),
     );
     if (mounted && selected != null) await _selectVariant(selected);
