@@ -1166,7 +1166,7 @@ class _FollowedWorkCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '当前公开 ' + visibleLatest.toString() + ' 集',
+                      '当前公开 $visibleLatest 集',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                         fontSize: 12,
