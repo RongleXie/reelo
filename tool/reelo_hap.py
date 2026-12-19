@@ -449,7 +449,7 @@ def main():
     parser.add_argument('--compare-hap', type=Path,
                         help='Require the App Pack to contain the same ARM64 app as this HAP.')
     parser.add_argument('--verify-report', type=Path, metavar='HAP',
-                        help='Print the artifact report for an existing HAP without rebuilding.')
+                        help='Print the artifact report for an existing HAP without rebuilding or DevEco.')
     args = parser.parse_args()
     if args.compare_hap and not (args.app_pack or args.verify_app_pack):
         parser.error('--compare-hap requires an App Pack')
@@ -459,10 +459,7 @@ def main():
     if args.stage_testing_only and (args.app_pack or args.offline):
         parser.error('--app-pack and --offline are build options')
     if args.verify_report:
-        if not args.studio:
-            parser.error('Specify --studio')
         hap = args.verify_report.resolve()
-        studio = args.studio.resolve()
         CACHE.mkdir(exist_ok=True)
         report = check_artifact(hap)
         print(json.dumps(report, indent=2))
