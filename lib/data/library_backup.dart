@@ -106,6 +106,12 @@ class LibraryBackup {
     if (speed is! num || !const [0.75, 1, 1.25, 1.5, 1.75, 2].contains(speed)) {
       throw _invalid;
     }
+    final autoPlay = decoded['autoPlay'];
+    final compactPosters = decoded['compactPosters'];
+    final lightTheme = decoded['lightTheme'];
+    if (autoPlay is! bool || compactPosters is! bool || lightTheme is! bool) {
+      throw _invalid;
+    }
     final progress = <String, WatchProgress>{};
     final rawProgress = decoded['progress'];
     if (rawProgress is! List) throw _invalid;
@@ -154,12 +160,10 @@ class LibraryBackup {
         followedEpisodeCounts: followedCounts,
         followedLatestEpisodeCounts: latestCounts,
         searchHistory: List.unmodifiable(searchHistory.cast<String>()),
-        autoPlay: decoded['autoPlay'] is bool
-            ? decoded['autoPlay'] as bool
-            : true,
+        autoPlay: autoPlay,
         playbackSpeed: speed.toDouble(),
-        compactPosters: decoded['compactPosters'] == true,
-        lightTheme: decoded['lightTheme'] == true,
+        compactPosters: compactPosters,
+        lightTheme: lightTheme,
         progressByWorkId: Map.unmodifiable(progress),
       ),
     );

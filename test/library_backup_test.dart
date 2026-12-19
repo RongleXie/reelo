@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:reelo/core/providers.dart';
@@ -97,6 +99,36 @@ void main() {
             LibraryBackup.encode(LibrarySnapshot(searchHistory: searchHistory)),
         throwsFormatException,
       );
+    }
+  });
+
+  test('backup rejects missing or invalid boolean preferences', () {
+    final payload = <String, Object>{
+      'format': 'reelo-library-backup',
+      'version': 1,
+      'favoriteWorkIds': <String>[],
+      'followedWorkIds': <String>[],
+      'followedEpisodeCounts': <String, int>{},
+      'followedLatestEpisodeCounts': <String, int>{},
+      'searchHistory': <String>[],
+      'autoPlay': true,
+      'playbackSpeed': 1.0,
+      'compactPosters': false,
+      'lightTheme': false,
+      'progress': <Object>[],
+    };
+
+    for (final field in ['autoPlay', 'compactPosters', 'lightTheme']) {
+      final missing = Map<String, Object>.from(payload)..remove(field);
+      for (final malformed in [
+        missing,
+        {...payload, field: 'invalid'},
+      ]) {
+        final encoded =
+            'ReeloBackup1.' +
+            base64Url.encode(utf8.encode(jsonEncode(malformed)));
+        expect(() => LibraryBackup.decode(encoded), throwsFormatException);
+      }
     }
   });
 
