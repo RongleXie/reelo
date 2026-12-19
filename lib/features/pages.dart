@@ -15,6 +15,7 @@ import '../domain/models.dart';
 import '../playback/player_backend.dart';
 import '../shared/app_shell.dart';
 import 'library_transfer.dart';
+import 'library_backup.dart';
 
 part 'home_page.dart';
 part 'player_page.dart';
@@ -1433,6 +1434,7 @@ class ProfilePage extends ConsumerWidget {
                 ),
                 const Divider(height: 1, indent: 52),
                 const LibraryTransferTile(),
+                const LibraryBackupTile(),
                 const ListTile(
                   leading: Icon(Icons.storage_rounded),
                   title: Text('本地观看数据'),

@@ -1,0 +1,96 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/data/library_backup.dart';
+import 'package:reelo/data/library_repository.dart';
+import 'package:reelo/data/local_state_store.dart';
+import 'package:reelo/domain/models.dart';
+
+class _BackupStore extends LocalStateStore {
+  Map<String, dynamic>? data;
+
+  @override
+  Future<Map<String, dynamic>?> read() async => data;
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async => data = value;
+}
+
+void main() {
+  test('complete backup round trips library state without media paths', () {
+    final snapshot = LibrarySnapshot(
+      favoriteWorkIds: {'summer-letter'},
+      followedWorkIds: {'summer-letter'},
+      followedEpisodeCounts: {'summer-letter': 3},
+      followedLatestEpisodeCounts: {'summer-letter': 5},
+      searchHistory: ['夏风', '悬疑'],
+      autoPlay: false,
+      playbackSpeed: 1.5,
+      compactPosters: true,
+      lightTheme: true,
+      progressByWorkId: {
+        'summer-letter': WatchProgress(
+          workId: 'summer-letter',
+          episodeId: 'summer-letter-02',
+          position: const Duration(seconds: 12),
+          duration: const Duration(seconds: 45),
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      },
+    );
+
+    final encoded = LibraryBackup.encode(snapshot);
+    expect(encoded, startsWith('ReeloBackup1.'));
+    expect(encoded, isNot(contains('example.com')));
+    final restored = LibraryBackup.decode(encoded).snapshot;
+    expect(restored.favoriteWorkIds, snapshot.favoriteWorkIds);
+    expect(restored.followedWorkIds, snapshot.followedWorkIds);
+    expect(restored.followedEpisodeCounts, snapshot.followedEpisodeCounts);
+    expect(
+      restored.followedLatestEpisodeCounts,
+      snapshot.followedLatestEpisodeCounts,
+    );
+    expect(restored.searchHistory, snapshot.searchHistory);
+    expect(restored.autoPlay, isFalse);
+    expect(restored.playbackSpeed, 1.5);
+    expect(restored.compactPosters, isTrue);
+    expect(restored.lightTheme, isTrue);
+    expect(
+      restored.progressByWorkId['summer-letter']?.position,
+      const Duration(seconds: 12),
+    );
+  });
+
+  test('backup rejects media addresses and unknown IDs', () {
+    final invalid = [
+      'ReeloBackup1.eyJmb3JtYXQiOiJyZWVsby1saWJyYXJ5LWJhY2t1cCIsInZlcnNpb24iOjF9',
+    ];
+    for (final value in invalid) {
+      expect(() => LibraryBackup.decode(value), throwsFormatException);
+    }
+    final snapshot = LibrarySnapshot(
+      favoriteWorkIds: {'https://media.invalid'},
+    );
+    expect(() => LibraryBackup.encode(snapshot), throwsFormatException);
+  });
+
+  test('replaceBackup persists the complete snapshot', () async {
+    final store = _BackupStore();
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container
+        .read(libraryProvider.notifier)
+        .replaceBackup(
+          LibrarySnapshot(
+            favoriteWorkIds: const {'summer-letter'},
+            followedWorkIds: const {'summer-letter'},
+          ),
+        );
+    expect(store.data?['favoriteWorkIds'], ['summer-letter']);
+    expect(store.data?['followedWorkIds'], ['summer-letter']);
+  });
+}

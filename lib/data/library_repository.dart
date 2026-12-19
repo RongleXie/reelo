@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models.dart';
 import 'library_transfer.dart';
+import 'library_backup.dart';
 import 'local_state_store.dart';
 
 class LibraryWritePending implements Exception {
@@ -284,6 +285,10 @@ class LibraryController extends Notifier<LibrarySnapshot> {
 
   Future<void> mergeTransfer(LibraryTransfer transfer) {
     return _mutate(transfer.mergeInto);
+  }
+
+  Future<void> replaceBackup(LibrarySnapshot backup) {
+    return _mutate((_) => backup);
   }
 
   Future<void> _mutate(LibrarySnapshot Function(LibrarySnapshot) update) {
