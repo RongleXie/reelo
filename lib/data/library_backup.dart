@@ -58,6 +58,9 @@ class LibraryBackup {
     final encoded =
         _prefix + base64Url.encode(utf8.encode(jsonEncode(payload)));
     if (encoded.length > maxLength) throw _invalid;
+    // Validate exports with the same schema and identity rules used on import.
+    // Older local stores can contain values that current callers cannot create.
+    decode(encoded);
     return encoded;
   }
 
