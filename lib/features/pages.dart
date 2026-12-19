@@ -668,9 +668,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<void> _remove({bool clearHistory = false}) async {
     final history = _selected == 1;
+    final followed = _selected == 2;
     final ids = Set<String>.of(_checked);
     final label = clearHistory
         ? '清空观看历史'
+        : followed
+        ? '取消追剧'
         : history
         ? '移除选中记录'
         : '取消选中收藏';
@@ -698,6 +701,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     try {
       if (clearHistory) {
         await library.clear(historyOnly: true);
+      } else if (followed) {
+        await library.removeFollowed(ids);
       } else {
         await library.removeEntries(ids, history: history);
       }
@@ -747,13 +752,18 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     selected: _selected == 1,
                     onTap: () => _selectTab(1),
                   ),
+                  const SizedBox(width: 4),
+                  _LibraryTab(
+                    label: '我的追剧',
+                    count: library.followedWorkIds.length,
+                    selected: _selected == 2,
+                    onTap: () => _selectTab(2),
+                  ),
                 ],
               ),
             ),
           ),
-          if (_selected == 0
-              ? library.favoriteWorkIds.isNotEmpty
-              : library.recentProgress.isNotEmpty)
+          if (_hasItems(library))
             Align(
               alignment: Alignment.centerRight,
               child: Wrap(
@@ -784,15 +794,24 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             onCheck: (id) => setState(() {
               if (!_checked.add(id)) _checked.remove(id);
             }),
-            ids: _selected == 0
-                ? library.favoriteWorkIds.toList()
-                : library.recentProgress.map((item) => item.workId).toList(),
+            ids: switch (_selected) {
+              0 => library.favoriteWorkIds.toList(),
+              1 => library.recentProgress.map((item) => item.workId).toList(),
+              _ => library.followedWorkIds.toList(),
+            },
             history: _selected == 1,
+            followed: _selected == 2,
           ),
         ],
       ),
     );
   }
+
+  bool _hasItems(LibrarySnapshot library) => switch (_selected) {
+    0 => library.favoriteWorkIds.isNotEmpty,
+    1 => library.recentProgress.isNotEmpty,
+    _ => library.followedWorkIds.isNotEmpty,
+  };
 }
 
 class _LibraryTab extends StatelessWidget {
@@ -847,6 +866,7 @@ class _SavedWorks extends ConsumerStatefulWidget {
   const _SavedWorks({
     required this.ids,
     required this.history,
+    this.followed = false,
     this.compact = false,
     this.checked,
     this.onCheck,
@@ -855,6 +875,7 @@ class _SavedWorks extends ConsumerStatefulWidget {
   final ValueChanged<String>? onCheck;
   final List<String> ids;
   final bool history;
+  final bool followed;
   final bool compact;
   @override
   ConsumerState<_SavedWorks> createState() => _SavedWorksState();
@@ -888,9 +909,19 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
       return ReeloEmptyState(
         icon: widget.history
             ? Icons.history_rounded
+            : widget.followed
+            ? Icons.notifications_none_rounded
             : Icons.bookmark_border_rounded,
-        title: widget.history ? '还没有观看记录' : '还没有收藏的短剧',
-        description: widget.history ? '开始观看后，在这里接着看。' : '把喜欢的故事留在这里。',
+        title: widget.history
+            ? '还没有观看记录'
+            : widget.followed
+            ? '还没有追剧'
+            : '还没有收藏的短剧',
+        description: widget.history
+            ? '开始观看后，在这里接着看。'
+            : widget.followed
+            ? '在详情页点击追剧，更新会集中显示在这里。'
+            : '把喜欢的故事留在这里。',
         action: '去找剧',
         onAction: () => context.go('/discover'),
       );
@@ -899,6 +930,9 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
       builder: (context, constraints) {
         final compact = ref.watch(
           libraryProvider.select((library) => library.compactPosters),
+        );
+        final followedCounts = ref.watch(
+          libraryProvider.select((library) => library.followedEpisodeCounts),
         );
         final columns = widget.history
             ? 1
@@ -948,6 +982,12 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                           final progress = ref
                               .watch(libraryProvider)
                               .progressByWorkId[id];
+                          if (widget.followed) {
+                            return _FollowedWorkCard(
+                              work: work,
+                              previousEpisodeCount: followedCounts[id],
+                            );
+                          }
                           if (widget.history && progress != null) {
                             return _HistoryCard(work: work, progress: progress);
                           }
@@ -1037,6 +1077,82 @@ class _SavedWorkFailure extends StatelessWidget {
         const SizedBox(height: 8),
         message,
       ],
+    );
+  }
+}
+
+class _FollowedWorkCard extends StatelessWidget {
+  const _FollowedWorkCard({
+    required this.work,
+    required this.previousEpisodeCount,
+  });
+
+  final Work work;
+  final int? previousEpisodeCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final updated =
+        previousEpisodeCount != null &&
+        work.episodes.length > previousEpisodeCount!;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => context.push('/detail/${work.id}', extra: work),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 64,
+                height: 92,
+                child: PosterArtwork(work: work, showMetadata: false),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      work.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '当前公开 ${work.episodes.length} 集',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (updated) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '有新集',
+                        style: TextStyle(
+                          color: reeloAccent,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1188,6 +1304,7 @@ class ProfilePage extends ConsumerWidget {
                 for (final item in [
                   (count: library.favoriteWorkIds.length, label: '我的收藏'),
                   (count: library.progressByWorkId.length, label: '观看历史'),
+                  (count: library.followedWorkIds.length, label: '追剧'),
                 ])
                   Expanded(
                     child: Column(
@@ -1433,6 +1550,24 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           );
         }
         final library = ref.watch(libraryProvider);
+        if (library.isFollowed(work.id) &&
+            library.followedEpisodeCounts[work.id] != work.episodes.length) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            unawaited(
+              ref
+                  .read(libraryProvider.notifier)
+                  .setFollowed(
+                    work.id,
+                    true,
+                    availableEpisodeCount: work.episodes.length,
+                  )
+                  .catchError((Object _) {
+                    if (mounted) _showStorageFailure(context);
+                  }),
+            );
+          });
+        }
         final saved = library.progressByWorkId[work.id];
         final missing =
             saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
@@ -1448,6 +1583,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             _DetailActions(
               work: work,
               favorite: library.isFavorite(work.id),
+              followed: library.isFollowed(work.id),
               progress: library.progressByWorkId[work.id],
             ),
             if (missing || work.episodes.isEmpty) ...[
@@ -1731,11 +1867,13 @@ class _DetailActions extends ConsumerWidget {
   const _DetailActions({
     required this.work,
     required this.favorite,
+    required this.followed,
     this.progress,
   });
 
   final Work work;
   final bool favorite;
+  final bool followed;
   final WatchProgress? progress;
 
   @override
@@ -1787,6 +1925,26 @@ class _DetailActions extends ConsumerWidget {
                 ? reeloAccent
                 : Theme.of(context).colorScheme.onSurface,
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: followed ? '取消追剧' : '追剧',
+          onPressed: () async {
+            try {
+              await ref
+                  .read(libraryProvider.notifier)
+                  .toggleFollow(
+                    work.id,
+                    availableEpisodeCount: work.episodes.length,
+                  );
+            } catch (_) {
+              if (context.mounted) _showStorageFailure(context);
+            }
+          },
+          color: followed ? reeloAccent : null,
+          icon: Icon(
+            followed ? Icons.notifications_active : Icons.notifications_none,
           ),
         ),
       ],

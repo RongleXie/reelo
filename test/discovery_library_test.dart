@@ -655,4 +655,21 @@ void main() {
       expect(find.text('从第 1 集看'), findsOneWidget);
     },
   );
+
+  testWidgets('follow action persists in the follow library tab', (
+    tester,
+  ) async {
+    final source = _DiscoverySource();
+    final work = source.results.first;
+    final container = create(source);
+    await showPage(tester, container, '/detail/${work.id}');
+    await tap(tester, find.byTooltip('追剧'));
+    expect(container.read(libraryProvider).followedWorkIds, {work.id});
+    expect(container.read(libraryProvider).followedEpisodeCounts[work.id], 2);
+
+    container.read(routerProvider).go('/library');
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('我的追剧'));
+    expect(find.textContaining('当前公开 2 集'), findsOneWidget);
+  });
 }

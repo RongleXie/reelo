@@ -11,6 +11,16 @@ import 'package:reelo/domain/models.dart';
 import 'package:reelo/core/providers.dart';
 import 'package:reelo/playback/player_backend.dart';
 
+class _FollowStore extends LocalStateStore {
+  Map<String, dynamic>? data;
+
+  @override
+  Future<Map<String, dynamic>?> read() async => data;
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async => data = value;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -113,6 +123,37 @@ void main() {
       'newer-work',
       'older-work',
     ]);
+  });
+
+  test('followed works persist with an episode count', () async {
+    final store = _FollowStore();
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(libraryProvider.notifier);
+
+    await controller.toggleFollow('summer-letter', availableEpisodeCount: 3);
+    expect(container.read(libraryProvider).followedWorkIds, {'summer-letter'});
+    expect(container.read(libraryProvider).followedEpisodeCounts, {
+      'summer-letter': 3,
+    });
+
+    final restored = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(
+          () => LibraryController(store: _FollowStore()..data = store.data),
+        ),
+      ],
+    );
+    addTearDown(restored.dispose);
+    await restored.read(libraryProvider.notifier).ensureReady();
+    expect(restored.read(libraryProvider).followedWorkIds, {'summer-letter'});
+    expect(restored.read(libraryProvider).followedEpisodeCounts, {
+      'summer-letter': 3,
+    });
   });
 
   test('local storage write errors are surfaced', () async {

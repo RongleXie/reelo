@@ -43,6 +43,8 @@ late String _transferChannel;
 LibrarySnapshot _snapshot(int day, String token, String favorite) =>
     LibrarySnapshot(
       favoriteWorkIds: {favorite},
+      followedWorkIds: {favorite},
+      followedEpisodeCounts: {favorite: day + 2},
       searchHistory: ['private terms'],
       autoPlay: false,
       lightTheme: true,
@@ -164,12 +166,14 @@ void main() {
         LibraryTransfer.encode(older),
       ).mergeInto(newer);
       expect(first.favoriteWorkIds, {'summer-letter', _id});
+      expect(first.followedWorkIds, {'summer-letter', _id});
       expect(other.favoriteWorkIds, first.favoriteWorkIds);
       expect(first.progressByWorkId[_id]?.episodeId, '$_id:v1_newnewnew');
       expect(other.progressByWorkId[_id]?.episodeId, '$_id:v1_newnewnew');
       expect(first.playbackSpeed, 1.25);
       expect(first.searchHistory, ['本地']);
       expect(first.lightTheme, isFalse);
+      expect(first.followedEpisodeCounts, {'summer-letter': 3, _id: 4});
       expect(
         utf8.decode(base64Url.decode(code.split('.').last)),
         isNot(contains('private terms')),
@@ -241,6 +245,43 @@ void main() {
       }
     },
   );
+
+  test('legacy transfer codes import without follow state', () {
+    final legacyPayload = [
+      ['summer-letter'],
+      [
+        [
+          'summer-letter',
+          'summer-letter-01',
+          5,
+          45,
+          DateTime.utc(2026, 12, 18).microsecondsSinceEpoch,
+        ],
+      ],
+    ];
+    final code =
+        'Reelo1.${base64Url.encode(utf8.encode(jsonEncode(legacyPayload)))}';
+    final transfer = LibraryTransfer.decode(code);
+    expect(transfer.favorites, {'summer-letter'});
+    expect(transfer.followed, isEmpty);
+    expect(transfer.followedEpisodeCounts, isEmpty);
+    expect(
+      transfer.progress['summer-letter']?.position,
+      const Duration(seconds: 5),
+    );
+  });
+
+  test('follow updates carry episode counts between devices', () {
+    final source = LibrarySnapshot(
+      followedWorkIds: {'summer-letter'},
+      followedEpisodeCounts: {'summer-letter': 8},
+    );
+    final merged = LibraryTransfer.decode(
+      LibraryTransfer.encode(source),
+    ).mergeInto(const LibrarySnapshot());
+    expect(merged.followedWorkIds, {'summer-letter'});
+    expect(merged.followedEpisodeCounts, {'summer-letter': 8});
+  });
 
   test(
     'queued local changes survive import, write failure rolls back and retry persists',

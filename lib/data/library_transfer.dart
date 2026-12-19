@@ -4,7 +4,12 @@ import '../domain/models.dart';
 
 /// Portable, versioned snapshots contain only catalog IDs and playback state.
 class LibraryTransfer {
-  LibraryTransfer._(this.favorites, this.progress);
+  LibraryTransfer._(
+    this.favorites,
+    this.followed,
+    this.followedEpisodeCounts,
+    this.progress,
+  );
 
   static const _prefix = 'Reelo1.';
   static const maxLength = 512 * 1024;
@@ -14,6 +19,8 @@ class LibraryTransfer {
   static const _invalid = FormatException('同步码无效，请检查是否完整');
 
   final Set<String> favorites;
+  final Set<String> followed;
+  final Map<String, int> followedEpisodeCounts;
   final Map<String, WatchProgress> progress;
 
   static bool _validId(String id) =>
@@ -30,6 +37,8 @@ class LibraryTransfer {
   static String encode(LibrarySnapshot snapshot) {
     final payload = [
       snapshot.favoriteWorkIds.toList(),
+      snapshot.followedWorkIds.toList(),
+      snapshot.followedEpisodeCounts,
       [
         for (final item in snapshot.progressByWorkId.values)
           [
@@ -53,12 +62,33 @@ class LibraryTransfer {
     final payload = jsonDecode(
       utf8.decode(base64Url.decode(value.substring(_prefix.length))),
     );
-    if (payload case [List rawIds, List rawProgress]) {
+    if (payload case [
+      List rawIds,
+      List rawFollowed,
+      Map rawFollowedCounts,
+      List rawProgress,
+    ]) {
       final favorites = <String>{};
       for (final id in rawIds) {
         if (id is! String || !_validId(id) || !favorites.add(id)) {
           throw _invalid;
         }
+      }
+      final followed = <String>{};
+      for (final id in rawFollowed) {
+        if (id is! String || !_validId(id) || !followed.add(id)) {
+          throw _invalid;
+        }
+      }
+      final followedCounts = <String, int>{};
+      for (final entry in rawFollowedCounts.entries) {
+        if (entry.key is! String ||
+            entry.value is! int ||
+            (entry.value as int) < 0 ||
+            !followed.contains(entry.key)) {
+          throw _invalid;
+        }
+        followedCounts[entry.key as String] = entry.value as int;
       }
       final progress = <String, WatchProgress>{};
       final latest = DateTime.now()
@@ -100,7 +130,27 @@ class LibraryTransfer {
       }
       return LibraryTransfer._(
         Set.unmodifiable(favorites),
+        Set.unmodifiable(followed),
+        Map.unmodifiable(followedCounts),
         Map.unmodifiable(progress),
+      );
+    }
+    if (payload case [List rawIds, List rawFollowed, List rawProgress]) {
+      final upgraded = [
+        rawIds,
+        rawFollowed,
+        const <String, int>{},
+        rawProgress,
+      ];
+      return decode(
+        '$_prefix${base64Url.encode(utf8.encode(jsonEncode(upgraded)))}',
+      );
+    }
+    // Reelo1 payloads before follow state used [favorites, progress].
+    if (payload case [List rawIds, List rawProgress]) {
+      final upgraded = [rawIds, const <String>[], rawProgress];
+      return decode(
+        '$_prefix${base64Url.encode(utf8.encode(jsonEncode(upgraded)))}',
       );
     }
     throw _invalid;
@@ -115,11 +165,26 @@ class LibraryTransfer {
         merged[entry.key] = entry.value;
       }
     }
-    if (merged == null && local.favoriteWorkIds.containsAll(favorites)) {
+    final mergedCounts = {...local.followedEpisodeCounts};
+    for (final entry in followedEpisodeCounts.entries) {
+      final current = mergedCounts[entry.key] ?? 0;
+      if (entry.value > current) mergedCounts[entry.key] = entry.value;
+    }
+    final sameCounts =
+        mergedCounts.length == local.followedEpisodeCounts.length &&
+        mergedCounts.entries.every(
+          (entry) => local.followedEpisodeCounts[entry.key] == entry.value,
+        );
+    if (merged == null &&
+        sameCounts &&
+        local.favoriteWorkIds.containsAll(favorites) &&
+        local.followedWorkIds.containsAll(followed)) {
       return local;
     }
     return local.copyWith(
       favoriteWorkIds: local.favoriteWorkIds.union(favorites),
+      followedWorkIds: local.followedWorkIds.union(followed),
+      followedEpisodeCounts: mergedCounts,
       progressByWorkId: merged,
     );
   }
