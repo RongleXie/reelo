@@ -272,6 +272,46 @@ void main() {
     },
   );
 
+  test('backup media variants are validated and deduplicated', () async {
+    respond = (request) {
+      if (request.uri.path.endsWith('/detail')) return _detail();
+      return jsonEncode({
+        'base_resp': {'StatusCode': 0},
+        'main_url': 'https://example.qznovelvod.com/main.mp4',
+        'server_time': 1000,
+        'url_expire': 2000,
+        'backup_urls': [
+          {
+            'id': '720p',
+            'label': '720P',
+            'quality': 720,
+            'url': 'https://example.fqnovelvod.com/backup.mp4',
+          },
+          {
+            'id': 'insecure',
+            'url': 'http://example.qznovelvod.com/insecure.mp4',
+          },
+          {'id': 'wrong-host', 'url': 'https://example.invalid/wrong.mp4'},
+          {
+            'id': 'duplicate-main',
+            'url': 'https://example.qznovelvod.com/main.mp4',
+          },
+        ],
+      });
+    };
+
+    final asset = (await catalog.findAsset(_assetId))!;
+    expect(asset.variants, hasLength(2));
+    expect(asset.variants.first.id, 'main');
+    expect(asset.variants.last.id, '720p');
+    expect(asset.variants.last.quality, 720);
+    expect(asset.variants.last.validUntil, isNotNull);
+    expect(
+      asset.withVariant(asset.variants.last).path,
+      endsWith('/backup.mp4'),
+    );
+  });
+
   test(
     'prefetched URL is consumed once and stale addresses are refreshed',
     () async {

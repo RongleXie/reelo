@@ -103,6 +103,46 @@ class _VariantCatalog extends DemoCatalogRepository {
   }
 }
 
+class _VariantCatalog extends DemoCatalogRepository {
+  @override
+  Future<MediaAsset?> findAsset(
+    String assetId, {
+    CancellationToken? cancellation,
+  }) async {
+    if (assetId != 'summer-letter-01') {
+      return super.findAsset(assetId, cancellation: cancellation);
+    }
+    return const MediaAsset(
+      id: 'summer-letter-01',
+      workId: 'summer-letter',
+      episodeId: 'summer-letter-01',
+      displayName: '夏风有信 第1集',
+      path: 'https://example.test/main.mp4',
+      mimeType: 'video/mp4',
+      duration: Duration(seconds: 45),
+      redistributable: false,
+      isRemote: true,
+      variants: [
+        MediaVariant(
+          id: 'main',
+          label: '主线路',
+          path: 'https://example.test/main.mp4',
+          mimeType: 'video/mp4',
+          headers: {},
+        ),
+        MediaVariant(
+          id: 'backup',
+          label: '备用线路',
+          path: 'https://example.test/backup.mp4',
+          mimeType: 'video/mp4',
+          headers: {},
+          quality: 720,
+        ),
+      ],
+    );
+  }
+}
+
 const _remoteWorkId = 'hg:7714345386122431512';
 const _remoteFirstEpisodeId = '$_remoteWorkId:v1_first';
 const _remoteSecondEpisodeId = '$_remoteWorkId:v1_second';
@@ -261,6 +301,7 @@ class _LifecycleSession extends FakePlayerSession {
 class _Sessions implements PlayerBackend {
   final opened = <FakePlayerSession>[];
   final openedAssets = <MediaAsset>[];
+  final openedAssets = <MediaAsset>[];
   FakePlayerSession? firstSession;
   bool fail = false;
   bool delayRestore = false;
@@ -271,6 +312,7 @@ class _Sessions implements PlayerBackend {
     CancellationToken? cancellation,
   }) async {
     if (fail) throw TimeoutException('offline');
+    openedAssets.add(asset);
     openedAssets.add(asset);
     for (final previous in opened) {
       expect(previous.currentEvent.status, PlayerStatus.disposed);
@@ -1420,6 +1462,29 @@ void main() {
       expect(find.text('本集已播完'), findsOneWidget);
     },
   );
+
+  testWidgets('variant switch preserves a paused playback checkpoint', (
+    tester,
+  ) async {
+    setupPlayer(catalog: _VariantCatalog());
+    await open(tester);
+    expect(find.byTooltip('线路与画质'), findsOneWidget);
+    final firstSession = backend.opened.single;
+    await firstSession.seek(const Duration(seconds: 12));
+    await firstSession.pause();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('线路与画质'));
+    await tester.pumpAndSettle();
+    expect(find.text('播放线路与画质'), findsOneWidget);
+    await tester.tap(find.text('备用线路'));
+    await tester.pumpAndSettle();
+
+    expect(backend.opened, hasLength(2));
+    expect(backend.openedAssets.last.path, 'https://example.test/backup.mp4');
+    expect(backend.opened.last.position, const Duration(seconds: 12));
+    expect(backend.opened.last.currentEvent.status, PlayerStatus.ready);
+  });
 
   testWidgets('switching a media variant preserves pause position', (
     tester,
