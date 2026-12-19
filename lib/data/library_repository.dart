@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models.dart';
 import 'library_transfer.dart';
-import 'library_backup.dart';
 import 'local_state_store.dart';
 
 class LibraryWritePending implements Exception {
