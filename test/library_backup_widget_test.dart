@@ -29,9 +29,9 @@ Future<void> _openBackupDialog(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(
+      child: MaterialApp(
         home: Scaffold(
-          body: ListView(children: [LibraryBackupTile()]),
+          body: ListView(children: [const LibraryBackupTile()]),
         ),
       ),
     ),
