@@ -95,7 +95,11 @@ class LibraryBackup {
     );
     final searchHistory = decoded['searchHistory'];
     if (searchHistory is! List ||
-        searchHistory.any((value) => value is! String || value.length > 100)) {
+        searchHistory.length > 10 ||
+        searchHistory.any(
+          (value) => value is! String || value.isEmpty || value.length > 100,
+        ) ||
+        searchHistory.toSet().length != searchHistory.length) {
       throw _invalid;
     }
     final speed = decoded['playbackSpeed'];

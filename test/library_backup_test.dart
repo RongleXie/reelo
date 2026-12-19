@@ -85,6 +85,19 @@ void main() {
       },
     );
     expect(() => LibraryBackup.encode(mismatched), throwsFormatException);
+
+    final invalidSearchHistories = <List<String>>[
+      const [''],
+      const ['悬疑', '悬疑'],
+      List.generate(11, (index) => '剧名$index'),
+    ];
+    for (final searchHistory in invalidSearchHistories) {
+      expect(
+        () =>
+            LibraryBackup.encode(LibrarySnapshot(searchHistory: searchHistory)),
+        throwsFormatException,
+      );
+    }
   });
 
   test('replaceBackup persists the complete snapshot', () async {
