@@ -32,6 +32,8 @@ gh run download RUN_ID -n reelo-ohos-unsigned -D build/ohos
 gh run download RUN_ID -n reelo-web -D build/web
 ```
 
+Unsigned HAP reports can be checked without DevEco Studio with the command python -B tool/reelo_hap.py --verify-report build/ohos/hap/entry-default-unsigned.hap.
+
 ## 私有仓库开发签名
 
 签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已注册 `.github/workflows/sign-reelo.yml`，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。公开仓库不会生成签名 HAP。最近一次签名运行因 GitHub 账户付款或 spending limit 状态而未获得 Runner，相关详情见本地迭代计划。
