@@ -125,8 +125,7 @@ void main() {
         {...payload, field: 'invalid'},
       ]) {
         final encoded =
-            'ReeloBackup1.' +
-            base64Url.encode(utf8.encode(jsonEncode(malformed)));
+            'ReeloBackup1.${base64Url.encode(utf8.encode(jsonEncode(malformed)))}';
         expect(() => LibraryBackup.decode(encoded), throwsFormatException);
       }
     }
