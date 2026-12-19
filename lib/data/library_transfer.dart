@@ -136,24 +136,35 @@ class LibraryTransfer {
       );
     }
     if (payload case [List rawIds, List rawFollowed, List rawProgress]) {
-      final upgraded = [
+      return _decodePayload(
         rawIds,
         rawFollowed,
-        const <String, int>{},
+        const <String, dynamic>{},
         rawProgress,
-      ];
-      return decode(
-        '$_prefix${base64Url.encode(utf8.encode(jsonEncode(upgraded)))}',
       );
     }
-    // Reelo1 payloads before follow state used [favorites, progress].
     if (payload case [List rawIds, List rawProgress]) {
-      final upgraded = [rawIds, const <String>[], rawProgress];
-      return decode(
-        '$_prefix${base64Url.encode(utf8.encode(jsonEncode(upgraded)))}',
+      return _decodePayload(
+        rawIds,
+        const <String>[],
+        const <String, dynamic>{},
+        rawProgress,
       );
     }
     throw _invalid;
+  }
+
+  static LibraryTransfer _decodePayload(
+    List rawIds,
+    List rawFollowed,
+    Map rawFollowedCounts,
+    List rawProgress,
+  ) {
+    final upgraded = [rawIds, rawFollowed, rawFollowedCounts, rawProgress];
+    final code =
+        '$_prefix${base64Url.encode(utf8.encode(jsonEncode(upgraded)))}';
+    // The migration path shares the current validators without mutating legacy input.
+    return decode(code);
   }
 
   LibrarySnapshot mergeInto(LibrarySnapshot local) {
