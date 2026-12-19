@@ -72,6 +72,19 @@ void main() {
       favoriteWorkIds: {'https://media.invalid'},
     );
     expect(() => LibraryBackup.encode(snapshot), throwsFormatException);
+
+    final mismatched = LibrarySnapshot(
+      progressByWorkId: {
+        'hg:123456': WatchProgress(
+          workId: 'hg:654321',
+          episodeId: 'hg:654321:v1_episode01',
+          position: Duration.zero,
+          duration: const Duration(minutes: 1),
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      },
+    );
+    expect(() => LibraryBackup.encode(mismatched), throwsFormatException);
   });
 
   test('replaceBackup persists the complete snapshot', () async {

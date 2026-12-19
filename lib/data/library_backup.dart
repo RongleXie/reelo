@@ -32,6 +32,9 @@ class LibraryBackup {
   }
 
   static String encode(LibrarySnapshot snapshot) {
+    for (final entry in snapshot.progressByWorkId.entries) {
+      if (entry.key != entry.value.workId) throw _invalid;
+    }
     final payload = {
       'format': 'reelo-library-backup',
       'version': 1,
