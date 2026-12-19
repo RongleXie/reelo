@@ -1552,6 +1552,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final library = ref.watch(libraryProvider);
         if (library.isFollowed(work.id) &&
             library.followedEpisodeCounts[work.id] != work.episodes.length) {
+          final messenger = ScaffoldMessenger.of(context);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
             unawaited(
@@ -1563,7 +1564,11 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                     availableEpisodeCount: work.episodes.length,
                   )
                   .catchError((Object _) {
-                    if (mounted) _showStorageFailure(context);
+                    if (messenger.mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(content: Text('本地数据保存失败，请检查设备存储后重试。')),
+                      );
+                    }
                   }),
             );
           });
