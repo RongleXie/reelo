@@ -174,6 +174,24 @@ class VerifyAppPackTests(unittest.TestCase):
                 archive.writestr('resources/rawfile/flutter_assets/' + name, data)
         return reelo_hap.check_artifact(path)
 
+    def test_verify_report_does_not_require_deveco(self):
+        expected = self.check_hap()
+        hap = Path(self.temporary_directory.name) / 'test.hap'
+        output = StringIO()
+        with (
+            patch.object(
+                reelo_hap.sys,
+                'argv',
+                ['reelo_hap.py', '--verify-report', str(hap)],
+            ),
+            patch.dict(reelo_hap.os.environ),
+            redirect_stdout(output),
+        ):
+            reelo_hap.os.environ.pop('DEVECO_STUDIO_HOME', None)
+            reelo_hap.main()
+
+        self.assertEqual(json.loads(output.getvalue())['sha256'], expected['sha256'])
+
     def test_hap_accepts_reordered_devices_and_shared_demo_clip(self):
         report = self.check_hap(deviceTypes=self.entry['deviceTypes'][::-1])
         self.assertEqual(report['deviceTypes'], self.module['deviceTypes'])
