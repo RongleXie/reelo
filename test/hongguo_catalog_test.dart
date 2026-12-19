@@ -297,6 +297,38 @@ void main() {
     },
   );
 
+  test(
+    'valid backup media URLs become variants without adding fake routes',
+    () async {
+      respond = (request) {
+        if (request.uri.path.endsWith('/detail')) return _detail();
+        return jsonEncode({
+          'base_resp': {'StatusCode': 0},
+          'main_url': 'https://example.qznovelvod.com/main.mp4',
+          'backup_urls': [
+            {
+              'url': 'https://example.qznovelvod.com/backup.mp4',
+              'quality': 720,
+            },
+            {'url': 'http://insecure.example/blocked.mp4', 'quality': 1080},
+            {'url': 'https://not-allowed.example/blocked.mp4'},
+            {'url': 'https://example.qznovelvod.com/main.mp4'},
+          ],
+        });
+      };
+      final asset = (await catalog.findAsset(_assetId))!;
+      expect(asset.variants, hasLength(2));
+      expect(asset.variants.first.label, '主线路');
+      expect(asset.variants.last.quality, 720);
+      expect(asset.variants.last.path, endsWith('/backup.mp4'));
+      expect(asset.hasVariants, isTrue);
+      expect(
+        asset.withVariant(asset.variants.last).path,
+        endsWith('/backup.mp4'),
+      );
+    },
+  );
+
   test('cancelling a pending prefetch releases the network request', () async {
     final preparation = catalog as PreparableCatalog;
     final started = Completer<void>();

@@ -56,6 +56,26 @@ class Work {
   int get episodeCount => totalEpisodeCount ?? episodes.length;
 }
 
+class MediaVariant {
+  const MediaVariant({
+    required this.id,
+    required this.label,
+    required this.path,
+    required this.mimeType,
+    required this.headers,
+    this.quality,
+    this.isRemote = true,
+  });
+
+  final String id;
+  final String label;
+  final String path;
+  final String mimeType;
+  final Map<String, String> headers;
+  final int? quality;
+  final bool isRemote;
+}
+
 class MediaAsset {
   const MediaAsset({
     required this.id,
@@ -68,6 +88,7 @@ class MediaAsset {
     required this.redistributable,
     this.isRemote = false,
     this.headers = const {},
+    this.variants = const [],
   });
 
   final String id;
@@ -80,6 +101,23 @@ class MediaAsset {
   final bool redistributable;
   final bool isRemote;
   final Map<String, String> headers;
+  final List<MediaVariant> variants;
+
+  bool get hasVariants => variants.length > 1;
+
+  MediaAsset withVariant(MediaVariant variant) => MediaAsset(
+    id: id,
+    workId: workId,
+    episodeId: episodeId,
+    displayName: displayName,
+    path: variant.path,
+    mimeType: variant.mimeType,
+    duration: duration,
+    redistributable: redistributable,
+    isRemote: variant.isRemote,
+    headers: variant.headers,
+    variants: variants,
+  );
 }
 
 class WatchProgress {

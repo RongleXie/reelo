@@ -295,6 +295,19 @@ class HongguoCatalogRepository
         Duration(seconds: remaining.floor().clamp(0, 180)),
       );
     }
+    final variants = <MediaVariant>[
+      MediaVariant(
+        id: 'main',
+        label: '主线路',
+        path: uri.toString(),
+        mimeType: 'video/mp4',
+        headers: _headers(),
+      ),
+      ..._mediaVariants(data, uri),
+    ];
+    final uniqueVariants = <String, MediaVariant>{
+      for (final item in variants) item.path: item,
+    }.values.toList();
     return MediaAsset(
       id: key,
       workId: w.id,
@@ -306,7 +319,49 @@ class HongguoCatalogRepository
       redistributable: false,
       isRemote: true,
       headers: _headers(),
+      variants: List.unmodifiable(uniqueVariants),
     );
+  }
+
+  List<MediaVariant> _mediaVariants(Map<String, Object?> data, Uri primary) {
+    final raw = data['backup_urls'] ?? data['play_urls'] ?? data['urls'];
+    if (raw is! List) return const [];
+    final result = <MediaVariant>[];
+    for (final value in raw) {
+      final rawUrl = value is String
+          ? value
+          : value is Map
+          ? value['url'] ?? value['main_url']
+          : null;
+      if (rawUrl is! String) continue;
+      final uri = Uri.tryParse(rawUrl);
+      if (uri == null ||
+          uri.scheme != 'https' ||
+          uri.userInfo.isNotEmpty ||
+          !_mediaHost(uri.host) ||
+          uri.toString() == primary.toString()) {
+        continue;
+      }
+      final quality = value is Map && value['quality'] is num
+          ? (value['quality'] as num).toInt()
+          : null;
+      final label = value is Map && value['label'] is String
+          ? value['label'] as String
+          : quality == null
+          ? '备用线路'
+          : quality.toString() + 'P';
+      result.add(
+        MediaVariant(
+          id: 'variant-' + (result.length + 1).toString(),
+          label: label,
+          path: uri.toString(),
+          mimeType: 'video/mp4',
+          headers: _headers(),
+          quality: quality,
+        ),
+      );
+    }
+    return result;
   }
 
   Future<_Page> _page(String slug, int page) async {
