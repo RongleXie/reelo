@@ -154,6 +154,12 @@ void main() {
     expect(restored.read(libraryProvider).followedEpisodeCounts, {
       'summer-letter': 3,
     });
+    await restored.read(libraryProvider.notifier).recordFollowedEpisodeCounts({
+      'summer-letter': 5,
+    });
+    expect(restored.read(libraryProvider).followedLatestEpisodeCounts, {
+      'summer-letter': 5,
+    });
   });
 
   test('local storage write errors are surfaced', () async {

@@ -97,15 +97,19 @@ class LibraryController extends Notifier<LibrarySnapshot> {
     return _mutate((snapshot) {
       final followed = {...snapshot.followedWorkIds};
       final counts = {...snapshot.followedEpisodeCounts};
+      final latestCounts = {...snapshot.followedLatestEpisodeCounts};
       if (!followed.add(workId)) {
         followed.remove(workId);
         counts.remove(workId);
+        latestCounts.remove(workId);
       } else if (availableEpisodeCount != null) {
         counts[workId] = availableEpisodeCount;
+        latestCounts[workId] = availableEpisodeCount;
       }
       return snapshot.copyWith(
         followedWorkIds: followed,
         followedEpisodeCounts: counts,
+        followedLatestEpisodeCounts: latestCounts,
       );
     });
   }
@@ -118,27 +122,58 @@ class LibraryController extends Notifier<LibrarySnapshot> {
     return _mutate((snapshot) {
       final followed = {...snapshot.followedWorkIds};
       final counts = {...snapshot.followedEpisodeCounts};
+      final latestCounts = {...snapshot.followedLatestEpisodeCounts};
       if (value) {
         followed.add(workId);
         if (availableEpisodeCount != null) {
           counts[workId] = availableEpisodeCount;
+          latestCounts[workId] = availableEpisodeCount;
         }
       } else {
         followed.remove(workId);
         counts.remove(workId);
+        latestCounts.remove(workId);
       }
       if (followed.length == snapshot.followedWorkIds.length &&
           followed.containsAll(snapshot.followedWorkIds) &&
           counts.length == snapshot.followedEpisodeCounts.length &&
           counts.entries.every(
             (entry) => snapshot.followedEpisodeCounts[entry.key] == entry.value,
+          ) &&
+          latestCounts.length == snapshot.followedLatestEpisodeCounts.length &&
+          latestCounts.entries.every(
+            (entry) =>
+                snapshot.followedLatestEpisodeCounts[entry.key] == entry.value,
           )) {
         return snapshot;
       }
       return snapshot.copyWith(
         followedWorkIds: followed,
         followedEpisodeCounts: counts,
+        followedLatestEpisodeCounts: latestCounts,
       );
+    });
+  }
+
+  Future<void> recordFollowedEpisodeCounts(Map<String, int> observedCounts) {
+    if (observedCounts.isEmpty) return Future.value();
+    return _mutate((snapshot) {
+      final latestCounts = {...snapshot.followedLatestEpisodeCounts};
+      for (final entry in observedCounts.entries) {
+        if (!snapshot.followedWorkIds.contains(entry.key) || entry.value < 0) {
+          continue;
+        }
+        final previous = latestCounts[entry.key] ?? 0;
+        if (entry.value > previous) latestCounts[entry.key] = entry.value;
+      }
+      if (latestCounts.length == snapshot.followedLatestEpisodeCounts.length &&
+          latestCounts.entries.every(
+            (entry) =>
+                snapshot.followedLatestEpisodeCounts[entry.key] == entry.value,
+          )) {
+        return snapshot;
+      }
+      return snapshot.copyWith(followedLatestEpisodeCounts: latestCounts);
     });
   }
 
@@ -241,6 +276,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
         favoriteWorkIds: historyOnly ? null : const {},
         followedWorkIds: historyOnly ? null : const {},
         followedEpisodeCounts: historyOnly ? null : const {},
+        followedLatestEpisodeCounts: historyOnly ? null : const {},
         progressByWorkId: const {},
       ),
     );
@@ -279,6 +315,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       'favoriteWorkIds': snapshot.favoriteWorkIds.toList(),
       'followedWorkIds': snapshot.followedWorkIds.toList(),
       'followedEpisodeCounts': snapshot.followedEpisodeCounts,
+      'followedLatestEpisodeCounts': snapshot.followedLatestEpisodeCounts,
       'progress': [
         for (final item in snapshot.progressByWorkId.values)
           {
@@ -320,6 +357,24 @@ class LibraryController extends Notifier<LibrarySnapshot> {
           followedCounts[entry.key as String] = entry.value as int;
         }
       }
+    }
+    final latestFollowedCounts = <String, int>{};
+    final rawLatestFollowedCounts = raw['followedLatestEpisodeCounts'];
+    if (rawLatestFollowedCounts is Map) {
+      for (final entry in rawLatestFollowedCounts.entries) {
+        if (entry.key is String &&
+            entry.value is int &&
+            (entry.value as int) >= 0 &&
+            followedIds.contains(entry.key)) {
+          latestFollowedCounts[entry.key as String] = entry.value as int;
+        }
+      }
+    }
+    for (final workId in followedIds) {
+      latestFollowedCounts.putIfAbsent(
+        workId,
+        () => followedCounts[workId] ?? 0,
+      );
     }
 
     final progress = <String, WatchProgress>{};
@@ -386,6 +441,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       favoriteWorkIds: Set.unmodifiable(favoriteIds),
       followedWorkIds: Set.unmodifiable(followedIds),
       followedEpisodeCounts: Map.unmodifiable(followedCounts),
+      followedLatestEpisodeCounts: Map.unmodifiable(latestFollowedCounts),
       progressByWorkId: Map.unmodifiable(progress),
     );
   }

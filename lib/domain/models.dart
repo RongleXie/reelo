@@ -108,6 +108,7 @@ class LibrarySnapshot {
     this.favoriteWorkIds = const <String>{},
     this.followedWorkIds = const <String>{},
     this.followedEpisodeCounts = const <String, int>{},
+    this.followedLatestEpisodeCounts = const <String, int>{},
     this.progressByWorkId = const <String, WatchProgress>{},
     this.searchHistory = const [],
     this.autoPlay = true,
@@ -123,7 +124,12 @@ class LibrarySnapshot {
   final bool lightTheme;
   final Set<String> favoriteWorkIds;
   final Set<String> followedWorkIds;
+
+  /// Episode count last seen by the user when opening a followed drama.
   final Map<String, int> followedEpisodeCounts;
+
+  /// Highest public episode count observed by an explicit update check.
+  final Map<String, int> followedLatestEpisodeCounts;
   final Map<String, WatchProgress> progressByWorkId;
 
   bool isFavorite(String workId) => favoriteWorkIds.contains(workId);
@@ -145,6 +151,7 @@ class LibrarySnapshot {
     Set<String>? favoriteWorkIds,
     Set<String>? followedWorkIds,
     Map<String, int>? followedEpisodeCounts,
+    Map<String, int>? followedLatestEpisodeCounts,
     Map<String, WatchProgress>? progressByWorkId,
   }) {
     return LibrarySnapshot(
@@ -161,6 +168,9 @@ class LibrarySnapshot {
       ),
       followedEpisodeCounts: Map.unmodifiable(
         followedEpisodeCounts ?? this.followedEpisodeCounts,
+      ),
+      followedLatestEpisodeCounts: Map.unmodifiable(
+        followedLatestEpisodeCounts ?? this.followedLatestEpisodeCounts,
       ),
       progressByWorkId: Map.unmodifiable(
         progressByWorkId ?? this.progressByWorkId,
