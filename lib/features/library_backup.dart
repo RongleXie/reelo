@@ -192,6 +192,8 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text('备份包含收藏、追剧、观看进度、搜索历史、播放偏好和外观偏好。'),
+            const SizedBox(height: 8),
+            const Text('备份码未加密，请只保存到可信位置。'),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _busy ? null : _copy,

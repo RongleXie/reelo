@@ -80,6 +80,7 @@ void main() {
     await controller.toggleFavorite('summer-letter');
 
     await _openBackupDialog(tester, container);
+    expect(find.text('备份码未加密，请只保存到可信位置。'), findsOneWidget);
     await tester.enterText(find.byType(TextField), _backupCode());
     await _pumpDialogTransition(tester);
     expect(find.textContaining('已解析 1 部收藏'), findsOneWidget);
