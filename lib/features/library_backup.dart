@@ -96,16 +96,34 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
   }
 
   Future<void> _readClipboard() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
     try {
       final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       if (text == null || text.trim().isEmpty) {
         setState(() => _message = '剪贴板为空，请先复制完整备份');
-        return;
+      } else {
+        _input.text = text;
+        _parse(text);
       }
-      _input.text = text;
-      _parse(text);
     } on PlatformException {
-      setState(() => _message = '读取剪贴板失败，请手动输入备份');
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '读取剪贴板失败，请手动输入备份');
+      }
+    } on MissingPluginException {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '读取剪贴板失败，请手动输入备份');
+      }
+    } catch (_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '读取剪贴板失败，请手动输入备份');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 

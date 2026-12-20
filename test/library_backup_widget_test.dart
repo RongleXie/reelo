@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,6 +142,42 @@ void main() {
       expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
     },
   );
+
+  testWidgets('closing while reading backup clipboard ignores late response', (
+    tester,
+  ) async {
+    final store = _BackupStore();
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(libraryProvider.notifier).ensureReady();
+
+    final clipboardRead = Completer<Object?>();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return clipboardRead.future;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await _openBackupDialog(tester, container);
+    await tester.tap(find.text('从剪贴板读取备份'));
+    await tester.pump();
+    await tester.tap(find.text('关闭'));
+    await _pumpDialogTransition(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    clipboardRead.complete({'text': _backupCode()});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('failed backup restore rolls back and can be retried', (
     tester,
