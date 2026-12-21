@@ -1830,7 +1830,11 @@ class _DetailCover extends StatelessWidget {
                       tag: 'poster-${work.id}',
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(13),
-                        child: _WorkImage(work: work, asset: work.posterAsset),
+                        child: _WorkImage(
+                          work: work,
+                          asset: work.posterAsset,
+                          showFallbackTitle: true,
+                        ),
                       ),
                     ),
                   ),
