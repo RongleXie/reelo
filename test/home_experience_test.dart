@@ -17,6 +17,7 @@ Future<ProviderContainer> _openHome(
   WidgetTester tester, {
   CatalogRepository? source,
   String? saved,
+  String savedWorkId = 'summer-letter',
   Size size = const Size(390, 844),
 }) async {
   tester.view.physicalSize = size;
@@ -45,7 +46,7 @@ Future<ProviderContainer> _openHome(
     await container
         .read(libraryProvider.notifier)
         .saveProgress(
-          workId: 'summer-letter',
+          workId: savedWorkId,
           episodeId: saved,
           position: const Duration(seconds: 21),
           duration: const Duration(seconds: 45),
@@ -92,6 +93,26 @@ void main() {
       );
     },
   );
+
+  testWidgets('featured copy shows public episode count and saved progress', (
+    tester,
+  ) async {
+    final source = _FeaturedMetadataCatalog();
+    await _openHome(
+      tester,
+      source: source,
+      saved: 'featured-02',
+      savedWorkId: 'featured',
+    );
+
+    expect(find.text('公开 3 / 共 12 集'), findsOneWidget);
+    expect(find.text('已看到 47%'), findsOneWidget);
+    expect(find.bySemanticsLabel('观看进度'), findsOneWidget);
+    final indicator = tester.widgetList<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    ).single;
+    expect(indicator.value, closeTo(21 / 45, .001));
+  });
 
   testWidgets('poster flies into a pending detail and favorite animates', (
     tester,
@@ -256,6 +277,48 @@ class _PendingDetailCatalog extends DemoCatalogRepository {
 
   @override
   Future<Work?> findWork(String workId) => pending.future;
+}
+
+class _FeaturedMetadataCatalog extends DemoCatalogRepository {
+  @override
+  Future<List<Work>> featured() async => [
+    Work(
+      id: 'featured',
+      title: '当前主推',
+      tagline: '主推测试',
+      description: '主推测试简介',
+      genres: const ['悬疑'],
+      episodes: const [
+        Episode(
+          id: 'featured-01',
+          workId: 'featured',
+          number: 1,
+          title: '第一集',
+          duration: Duration(seconds: 50),
+          assetId: 'featured-01',
+        ),
+        Episode(
+          id: 'featured-02',
+          workId: 'featured',
+          number: 2,
+          title: '第二集',
+          duration: Duration(seconds: 50),
+          assetId: 'featured-02',
+        ),
+        Episode(
+          id: 'featured-03',
+          workId: 'featured',
+          number: 3,
+          title: '第三集',
+          duration: Duration(seconds: 50),
+          assetId: 'featured-03',
+        ),
+      ],
+      totalEpisodeCount: 12,
+      isRemote: true,
+      posterColors: const [0xFF334455, 0xFF556677],
+    ),
+  ];
 }
 
 class _ShelfCatalog extends DemoCatalogRepository

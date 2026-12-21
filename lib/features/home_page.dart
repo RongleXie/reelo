@@ -346,6 +346,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
               tint: tint,
               wide: wide,
               large: large,
+              progress: widget.progress,
             );
             final actions = Wrap(
               spacing: 8,
@@ -570,16 +571,20 @@ class _FeaturedCopy extends StatelessWidget {
     required this.tint,
     required this.wide,
     required this.large,
+    required this.progress,
   });
   final Work work;
   final Color tint;
   final bool wide;
   final bool large;
+  final WatchProgress? progress;
 
   @override
   Widget build(BuildContext context) {
     final summary = work.isRemote ? work.description : work.tagline;
-    final metadata = [...work.genres.take(2), _workEpisodeLabel(work)];
+    final metadata = [...work.genres.take(2), _featuredEpisodeLabel(work)];
+    final progressFraction = progress?.fraction ?? 0;
+    final hasProgress = progressFraction > 0 && progressFraction < 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -616,6 +621,37 @@ class _FeaturedCopy extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
+        if (hasProgress) ...[
+          const SizedBox(height: 9),
+          Row(
+            children: [
+              Text(
+                '已看到 ${(progressFraction * 100).round()}%',
+                style: TextStyle(
+                  color: Color.lerp(tint, Colors.white, .78),
+                  fontSize: wide ? 12 : 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: progressFraction,
+                    backgroundColor: Colors.white.withValues(alpha: .18),
+                    valueColor: AlwaysStoppedAnimation(
+                      Color.lerp(tint, reeloAccent, .72),
+                    ),
+                    semanticsLabel: '观看进度',
+                    semanticsValue: '${(progressFraction * 100).round()}%',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (!large && summary.isNotEmpty) ...[
           SizedBox(height: wide ? 14 : 10),
           Text(
@@ -632,4 +668,12 @@ class _FeaturedCopy extends StatelessWidget {
       ],
     );
   }
+}
+
+String _featuredEpisodeLabel(Work work) {
+  final total = work.totalEpisodeCount ?? work.episodeCount;
+  if (work.isRemote && work.episodes.length < total) {
+    return '公开 ${work.episodes.length} / 共 $total 集';
+  }
+  return '全 $total 集';
 }
