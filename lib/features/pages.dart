@@ -2463,6 +2463,7 @@ class PosterCard extends ConsumerWidget {
         (library) => library.favoriteWorkIds.contains(work.id),
       ),
     );
+    final accent = Color(work.accentColor);
     final metadata = work.genres.take(2).join(' · ');
     final savedEpisode = progress == null
         ? null
@@ -2490,7 +2491,28 @@ class PosterCard extends ConsumerWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      PosterArtwork(work: work, showMetadata: false),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: accent.withValues(alpha: .22),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(alpha: .10),
+                              blurRadius: 18,
+                              offset: const Offset(0, 7),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: PosterArtwork(
+                            work: work,
+                            showMetadata: false,
+                          ),
+                        ),
+                      ),
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -2566,6 +2588,33 @@ class PosterCard extends ConsumerWidget {
                               ),
                               valueColor: const AlwaysStoppedAnimation(
                                 reeloAccent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (progress != null &&
+                          progress.fraction > 0 &&
+                          progress.fraction < 1)
+                        Positioned(
+                          right: 9,
+                          bottom: 17,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: .58),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              child: Text(
+                                '${(progress.fraction * 100).round()}%',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ),
