@@ -1198,7 +1198,8 @@ class _FollowedWorkCard extends StatelessWidget {
                         ).colorScheme.outlineVariant,
                         valueColor: const AlwaysStoppedAnimation(reeloAccent),
                         semanticsLabel: '追剧观看进度',
-                        semanticsValue: '${(progress!.fraction * 100).round()}%',
+                        semanticsValue:
+                            '${(progress!.fraction * 100).round()}%',
                       ),
                     ],
                     if (updated) ...[
