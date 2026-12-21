@@ -705,6 +705,7 @@ void main() {
         );
     await showPage(tester, container, '/detail/progress');
 
+    expect(find.text('公开 2 / 共 88 集'), findsOneWidget);
     expect(find.text('已看到 25%'), findsOneWidget);
     expect(find.bySemanticsLabel('详情观看进度'), findsOneWidget);
   });

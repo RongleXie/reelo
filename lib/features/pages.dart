@@ -1771,6 +1771,11 @@ class _DetailCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final episodeLabel = work.isRemote &&
+              work.totalEpisodeCount != null &&
+              work.episodes.length < work.totalEpisodeCount!
+          ? '公开 ${work.episodes.length} / 共 ${work.totalEpisodeCount} 集'
+          : _workEpisodeLabel(work);
       final imageWidth =
           (constraints.maxWidth > 420 ? 132.0 : constraints.maxWidth * 0.34)
               .clamp(104.0, 150.0);
@@ -1847,7 +1852,7 @@ class _DetailCover extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              _workEpisodeLabel(work),
+                              episodeLabel,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
