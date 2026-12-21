@@ -1899,7 +1899,9 @@ class _DetailCover extends StatelessWidget {
                             progress!.fraction < 1) ...[
                           const SizedBox(height: 8),
                           Text(
-                            '已看到 ${(progress!.fraction * 100).round()}%',
+                            '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)} / ${_formatWatchTime(progress!.duration)}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: Theme.of(
