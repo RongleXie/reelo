@@ -2507,10 +2507,7 @@ class PosterCard extends ConsumerWidget {
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(20),
-                          child: PosterArtwork(
-                            work: work,
-                            showMetadata: false,
-                          ),
+                          child: PosterArtwork(work: work, showMetadata: false),
                         ),
                       ),
                       const DecoratedBox(
