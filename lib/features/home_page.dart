@@ -610,16 +610,38 @@ class _FeaturedCopy extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Text(
-          metadata.join(' · '),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white70,
-            fontSize: wide ? 15 : 12,
-            height: 1.4,
-            fontWeight: FontWeight.w600,
-          ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final item in metadata)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: .10),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: .14),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: wide ? 10 : 8,
+                    vertical: wide ? 6 : 5,
+                  ),
+                  child: Text(
+                    item,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: .86),
+                      fontSize: wide ? 13 : 11,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
         if (hasProgress) ...[
           const SizedBox(height: 9),
