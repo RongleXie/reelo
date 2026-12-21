@@ -551,6 +551,7 @@ void main() {
         tester.widget<DecoratedBox>(fallback).decoration as BoxDecoration;
     expect(decoration.gradient!.colors, work.posterColors.map(Color.new));
     expect(find.text('共 88 集'), findsOneWidget);
+    expect(find.text(work.title), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
