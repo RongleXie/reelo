@@ -2587,38 +2587,21 @@ class _WorkImage extends StatelessWidget {
         ),
       ),
       child: showFallbackTitle
-          ? Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.movie_creation_outlined,
-                    size: 24,
-                    color: Colors.white.withValues(alpha: .72),
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  work.title,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .92),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    work.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .92),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    '封面暂不可用',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .64),
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
+                ),
               ),
             )
           : null,
