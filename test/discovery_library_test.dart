@@ -88,7 +88,27 @@ class _DiscoverySource extends DemoCatalogRepository {
       results.singleWhere((work) => work.id == workId);
 }
 
-Work _sample(String id, {int count = 65, String? posterUrl}) => Work(
+class _ProgressSource extends DemoCatalogRepository {
+  Work get work => _sample(
+    'progress',
+    count: 2,
+    episodeDuration: const Duration(seconds: 100),
+  );
+
+  @override
+  Future<List<Work>> featured() async => [work];
+
+  @override
+  Future<Work?> findWork(String workId) async =>
+      workId == 'progress' ? work : null;
+}
+
+Work _sample(
+  String id, {
+  int count = 65,
+  String? posterUrl,
+  Duration episodeDuration = Duration.zero,
+}) => Work(
   id: id,
   title: '嫌疑人的秘密2藏金生死线 · $id',
   tagline: '悬疑',
@@ -107,7 +127,7 @@ Work _sample(String id, {int count = 65, String? posterUrl}) => Work(
         workId: id,
         number: i,
         title: '第 $i 集',
-        duration: Duration.zero,
+        duration: episodeDuration,
         assetId: '$id-$i',
       ),
   ],
@@ -671,5 +691,21 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.text('我的追剧'));
     expect(find.textContaining('当前公开 2 集'), findsOneWidget);
+  });
+
+  testWidgets('detail cover shows saved watch percentage', (tester) async {
+    final container = create(_ProgressSource());
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'progress',
+          episodeId: 'progress-1',
+          position: const Duration(seconds: 25),
+          duration: const Duration(seconds: 100),
+        );
+    await showPage(tester, container, '/detail/progress');
+
+    expect(find.text('已看到 25%'), findsOneWidget);
+    expect(find.bySemanticsLabel('详情观看进度'), findsOneWidget);
   });
 }

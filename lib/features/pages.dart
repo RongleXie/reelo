@@ -1880,7 +1880,7 @@ class _DetailCover extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      if (savedEpisode != null)
+                      if (savedEpisode != null) ...[
                         Text(
                           '看到第 ${savedEpisode.number} 集 · ${progress!.fraction == 0 ? '尚未开始' : '已保存进度'}',
                           style: const TextStyle(
@@ -1888,7 +1888,31 @@ class _DetailCover extends StatelessWidget {
                             color: reeloAccent,
                             fontWeight: FontWeight.w700,
                           ),
-                        )
+                        ),
+                        if (progress!.fraction > 0 && progress!.fraction < 1) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            '已看到 ${(progress!.fraction * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            width: double.infinity,
+                            child: LinearProgressIndicator(
+                              minHeight: 3,
+                              value: progress!.fraction,
+                              backgroundColor: Colors.white.withValues(alpha: .16),
+                              valueColor: const AlwaysStoppedAnimation(reeloAccent),
+                              semanticsLabel: '详情观看进度',
+                              semanticsValue: '${(progress!.fraction * 100).round()}%',
+                            ),
+                          ),
+                        ],
+                      ]
                       else if (work.isRemote && work.totalEpisodeCount != null)
                         Text(
                           '当前公开 ${work.episodes.length} 集',
