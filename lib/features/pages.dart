@@ -1928,13 +1928,42 @@ class _DetailCover extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Text(
-                        work.genres.take(3).join(' · '),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      if (work.genres.isNotEmpty)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final genre in work.genres.take(3))
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: tint.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: tint.withValues(alpha: .22),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  child: Text(
+                                    genre,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      height: 1.15,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
                       const SizedBox(height: 16),
                       if (savedEpisode != null) ...[
                         Text(
