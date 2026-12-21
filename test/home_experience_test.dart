@@ -288,6 +288,8 @@ class _FeaturedMetadataCatalog extends DemoCatalogRepository {
       tagline: '主推测试',
       description: '主推测试简介',
       genres: const ['悬疑'],
+      badge: '测试主推',
+      accentColor: 0xFF6688AA,
       episodes: const [
         Episode(
           id: 'featured-01',
