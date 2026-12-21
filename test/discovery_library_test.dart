@@ -687,11 +687,21 @@ void main() {
     await tap(tester, find.byTooltip('追剧'));
     expect(container.read(libraryProvider).followedWorkIds, {work.id});
     expect(container.read(libraryProvider).followedEpisodeCounts[work.id], 2);
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: work.id,
+          episodeId: '${work.id}-1',
+          position: const Duration(seconds: 25),
+          duration: const Duration(seconds: 100),
+        );
 
     container.read(routerProvider).go('/library');
     await tester.pumpAndSettle();
     await tap(tester, find.text('我的追剧'));
     expect(find.textContaining('当前公开 2 集'), findsOneWidget);
+    expect(find.text('已看到 25% · 00:25'), findsOneWidget);
+    expect(find.bySemanticsLabel('追剧观看进度'), findsOneWidget);
   });
 
   testWidgets('detail cover shows saved watch percentage', (tester) async {

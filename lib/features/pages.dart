@@ -1189,6 +1189,17 @@ class _FollowedWorkCard extends StatelessWidget {
                           fontSize: 11,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      LinearProgressIndicator(
+                        minHeight: 3,
+                        value: progress!.fraction,
+                        backgroundColor: Theme.of(
+                          context,
+                        ).colorScheme.outlineVariant,
+                        valueColor: const AlwaysStoppedAnimation(reeloAccent),
+                        semanticsLabel: '追剧观看进度',
+                        semanticsValue: '${(progress!.fraction * 100).round()}%',
+                      ),
                     ],
                     if (updated) ...[
                       const SizedBox(height: 6),
