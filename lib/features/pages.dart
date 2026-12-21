@@ -1252,77 +1252,126 @@ class _HistoryCard extends StatelessWidget {
   Episode? get _saved =>
       work.episodes.where((e) => e.id == progress.episodeId).firstOrNull;
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    borderRadius: BorderRadius.circular(15),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () => context.push(
-        _saved == null
-            ? '/detail/${work.id}'
-            : '/play/${work.id}/${progress.episodeId}',
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final accent = Color(work.accentColor);
+    final percentage = (progress.fraction * 100).round();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(color: accent.withValues(alpha: .18)),
+        gradient: LinearGradient(
+          colors: [accent.withValues(alpha: .08), colors.surface],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
       ),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 70,
-            height: 110,
-            child: PosterArtwork(work: work, showMetadata: false),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(17),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push(
+            _saved == null
+                ? '/detail/${work.id}'
+                : '/play/${work.id}/${progress.episodeId}',
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    work.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    _saved == null ? '原集已失效，重新选集' : '继续第 ${_saved!.number} 集',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-                  LinearProgressIndicator(
-                    value: progress.fraction,
-                    minHeight: 2,
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    progress.duration > Duration.zero
-                        ? '${_formatWatchTime(progress.position)} / ${_formatWatchTime(progress.duration)}'
-                        : _formatWatchTime(progress.position),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
+          child: Row(
+            children: [
+              SizedBox(
+                width: 70,
+                height: 110,
+                child: PosterArtwork(work: work, showMetadata: false),
               ),
-            ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        work.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _saved == null
+                                  ? '原集已失效，重新选集'
+                                  : '继续第 ${_saved!.number} 集',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _saved == null
+                                    ? colors.onSurfaceVariant
+                                    : accent,
+                                fontWeight: _saved == null
+                                    ? FontWeight.w400
+                                    : FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (percentage > 0 && percentage < 100)
+                            Text(
+                              '$percentage%',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      LinearProgressIndicator(
+                        value: progress.fraction,
+                        minHeight: 3,
+                        backgroundColor: colors.outlineVariant,
+                        valueColor: AlwaysStoppedAnimation(accent),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        progress.duration > Duration.zero
+                            ? '${_formatWatchTime(progress.position)} / ${_formatWatchTime(progress.duration)}'
+                            : _formatWatchTime(progress.position),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colors.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: .14),
+                  shape: BoxShape.circle,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Icon(Icons.play_arrow_rounded, color: accent),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
           ),
-          Icon(
-            Icons.play_arrow_rounded,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(width: 10),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ProfilePage extends ConsumerWidget {
