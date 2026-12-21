@@ -1026,6 +1026,7 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                               work: work,
                               lastSeenEpisodeCount: followedCounts[id],
                               latestEpisodeCount: latestFollowedCounts[id],
+                              progress: progress,
                             );
                           }
                           if (widget.history && progress != null) {
@@ -1126,11 +1127,13 @@ class _FollowedWorkCard extends StatelessWidget {
     required this.work,
     required this.lastSeenEpisodeCount,
     required this.latestEpisodeCount,
+    this.progress,
   });
 
   final Work work;
   final int? lastSeenEpisodeCount;
   final int? latestEpisodeCount;
+  final WatchProgress? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -1173,6 +1176,20 @@ class _FollowedWorkCard extends StatelessWidget {
                         fontSize: 12,
                       ),
                     ),
+                    if (progress != null &&
+                        progress!.fraction > 0 &&
+                        progress!.fraction < 1) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                     if (updated) ...[
                       const SizedBox(height: 6),
                       Text(
