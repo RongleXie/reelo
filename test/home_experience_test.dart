@@ -108,9 +108,11 @@ void main() {
     expect(find.textContaining('公开 3 / 共 12 集'), findsOneWidget);
     expect(find.text('已看到 47%'), findsOneWidget);
     expect(find.bySemanticsLabel('观看进度'), findsOneWidget);
-    final indicator = tester.widgetList<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    ).single;
+    final indicator = tester
+        .widgetList<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        )
+        .single;
     expect(indicator.value, closeTo(21 / 45, .001));
   });
 
