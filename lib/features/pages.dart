@@ -1162,78 +1162,80 @@ class _FollowedWorkCard extends StatelessWidget {
             padding: const EdgeInsets.all(10),
             child: Row(
               children: [
-              SizedBox(
-                width: 64,
-                height: 92,
-                child: PosterArtwork(work: work, showMetadata: false),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      work.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '当前公开 $visibleLatest 集',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontSize: 12,
-                      ),
-                    ),
-                    if (progress != null &&
-                        progress!.fraction > 0 &&
-                        progress!.fraction < 1) ...[
-                      const SizedBox(height: 5),
+                SizedBox(
+                  width: 64,
+                  height: 92,
+                  child: PosterArtwork(work: work, showMetadata: false),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
                       Text(
-                        '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)}',
-                        maxLines: 1,
+                        work.title,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontSize: 11,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      LinearProgressIndicator(
-                        minHeight: 3,
-                        value: progress!.fraction,
-                        backgroundColor: Theme.of(
-                          context,
-                        ).colorScheme.outlineVariant,
-                        valueColor: const AlwaysStoppedAnimation(reeloAccent),
-                        semanticsLabel: '追剧观看进度',
-                        semanticsValue:
-                            '${(progress!.fraction * 100).round()}%',
-                      ),
-                    ],
-                    if (updated) ...[
                       const SizedBox(height: 6),
                       Text(
-                        '有新集',
+                        '当前公开 $visibleLatest 集',
                         style: TextStyle(
-                          color: reeloAccent,
-                          fontWeight: FontWeight.w700,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                           fontSize: 12,
                         ),
                       ),
+                      if (progress != null &&
+                          progress!.fraction > 0 &&
+                          progress!.fraction < 1) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          minHeight: 3,
+                          value: progress!.fraction,
+                          backgroundColor: Theme.of(
+                            context,
+                          ).colorScheme.outlineVariant,
+                          valueColor: const AlwaysStoppedAnimation(reeloAccent),
+                          semanticsLabel: '追剧观看进度',
+                          semanticsValue:
+                              '${(progress!.fraction * 100).round()}%',
+                        ),
+                      ],
+                      if (updated) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '有新集',
+                          style: TextStyle(
+                            color: reeloAccent,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ],
             ),
           ),
