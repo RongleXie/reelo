@@ -1771,7 +1771,8 @@ class _DetailCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final episodeLabel = work.isRemote &&
+      final episodeLabel =
+          work.isRemote &&
               work.totalEpisodeCount != null &&
               work.episodes.length < work.totalEpisodeCount!
           ? '公开 ${work.episodes.length} / 共 ${work.totalEpisodeCount} 集'
