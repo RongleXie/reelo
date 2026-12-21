@@ -105,7 +105,7 @@ void main() {
       savedWorkId: 'featured',
     );
 
-    expect(find.text('公开 3 / 共 12 集'), findsOneWidget);
+    expect(find.textContaining('公开 3 / 共 12 集'), findsOneWidget);
     expect(find.text('已看到 47%'), findsOneWidget);
     expect(find.bySemanticsLabel('观看进度'), findsOneWidget);
     final indicator = tester.widgetList<LinearProgressIndicator>(

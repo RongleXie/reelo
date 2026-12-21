@@ -623,33 +623,47 @@ class _FeaturedCopy extends StatelessWidget {
         ),
         if (hasProgress) ...[
           const SizedBox(height: 9),
-          Row(
-            children: [
-              Text(
+          Builder(
+            builder: (context) {
+              final label = Text(
                 '已看到 ${(progressFraction * 100).round()}%',
                 style: TextStyle(
                   color: Color.lerp(tint, Colors.white, .78),
                   fontSize: wide ? 12 : 11,
                   fontWeight: FontWeight.w700,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    minHeight: 3,
-                    value: progressFraction,
-                    backgroundColor: Colors.white.withValues(alpha: .18),
-                    valueColor: AlwaysStoppedAnimation(
-                      Color.lerp(tint, reeloAccent, .72),
-                    ),
-                    semanticsLabel: '观看进度',
-                    semanticsValue: '${(progressFraction * 100).round()}%',
+              );
+              final bar = ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  minHeight: 3,
+                  value: progressFraction,
+                  backgroundColor: Colors.white.withValues(alpha: .18),
+                  valueColor: AlwaysStoppedAnimation(
+                    Color.lerp(tint, reeloAccent, .72),
                   ),
+                  semanticsLabel: '观看进度',
+                  semanticsValue: '${(progressFraction * 100).round()}%',
                 ),
-              ),
-            ],
+              );
+              if (wide) {
+                return Row(
+                  children: [
+                    label,
+                    const SizedBox(width: 8),
+                    Expanded(child: bar),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label,
+                  const SizedBox(height: 4),
+                  SizedBox(width: double.infinity, child: bar),
+                ],
+              );
+            },
           ),
         ],
         if (!large && summary.isNotEmpty) ...[
