@@ -1140,14 +1140,28 @@ class _FollowedWorkCard extends StatelessWidget {
     final visibleLatest = latestEpisodeCount ?? work.episodes.length;
     final updated =
         lastSeenEpisodeCount != null && visibleLatest > lastSeenEpisodeCount!;
+    final accent = Color(work.accentColor);
     return Card(
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: accent.withValues(alpha: .22)),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () => context.push('/detail/${work.id}', extra: work),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Row(
-            children: [
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [accent.withValues(alpha: .10), Colors.transparent],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
               SizedBox(
                 width: 64,
                 height: 92,
@@ -1220,7 +1234,8 @@ class _FollowedWorkCard extends StatelessWidget {
                 Icons.chevron_right_rounded,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
