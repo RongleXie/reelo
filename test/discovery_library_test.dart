@@ -701,9 +701,11 @@ void main() {
     await tap(tester, find.text('我的追剧'));
     expect(find.textContaining('当前公开 2 集'), findsOneWidget);
     expect(find.text('已看到 25% · 00:25'), findsOneWidget);
-    final progressBar = tester.widgetList<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator),
-    ).single;
+    final progressBar = tester
+        .widgetList<LinearProgressIndicator>(
+          find.byType(LinearProgressIndicator),
+        )
+        .single;
     expect(progressBar.value, closeTo(.25, .001));
   });
 
