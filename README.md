@@ -38,7 +38,7 @@ Unsigned HAP reports can be checked without DevEco Studio with the command pytho
 
 签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已注册 `.github/workflows/sign-reelo.yml`，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。公开仓库不会生成签名 HAP。最近一次签名运行因 GitHub 账户付款或 spending limit 状态而未获得 Runner，相关详情见本地迭代计划。
 
-签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用 `hap-sign-tool.jar` 的本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
+签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用私有签名仓库固定的 `sign_hap_private.py` 和 `hap-sign-tool.jar` 本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名步骤不执行公开仓库检出的脚本。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
 
 ```sh
 gh api repos/RongleXie/reelo-signing/dispatches -f event_type=sign-reelo -F 'client_payload[run_id]=RUN_ID' -F client_payload[commit]=COMMIT_SHA -F client_payload[sha256]=UNSIGNED_SHA256
@@ -79,7 +79,7 @@ Web 预览通过本机代理加载真实目录和封面，刷新后内存片库�
 
 2026-12-13 的记录核验了真实推荐、跨页搜索、分类、详情、两集媒体响应、Web 三档六页布局、断网重试及两个浏览器间的片库合并。2026-12-14，SUP-AL90 覆盖安装 955bc943 开发包，已见第 2 集画面、暂停拖动到 01:01 和重启后的续看进度。
 
-2026-12-22，当前代码提交 `73a7218` 的[最近公开云端构建](https://github.com/RongleXie/reelo/actions/runs/51009437313)通过 25 项打包脚本测试、Flutter 分析、170 项 Flutter 测试、格式检查和未签名 ARM64 HAP 构建。该运行的未签名 HAP SHA-256 为 `1de24b84f3c604a4e3b469e805f46043bfe95b882e87413ccf5c4c8b0751238c`，版本为 `0.1.1+2`。正式 Provider 默认使用独立红果目录适配器，源标识为 `hongguo`，兼容 GuoApp 风格的红果剧集 ID 和 Reelo 现有 ID，默认源回归测试通过。近期迭代新增追剧持久化、公开集数更新检查、竖屏上下滑切集、媒体线路契约、完整片库备份恢复、备份导出身份和搜索历史校验，并增加无 DevEco 环境下 HAP 报告模式、备份恢复剪贴板、覆盖、回滚、迟到响应隔离、未加密提示、首页公开集数和观看进度反馈、缺图海报标题占位、详情缺图一致性、追剧卡进度条、首页主推元信息标签、详情题材标签、片库历史卡信息层级、海报卡片进度反馈和主推内容去重。红果请求、解析和媒体校验由 Reelo 自有实现负责。当前红果公开响应未提供备用地址，因此仍只使用主线路。当前公开交付物仍是未签名 HAP，私有签名 workflow 已注册但受账户计费状态阻塞。两集音画、准确续播位置、远程切集、后台恢复、平板、电视、多设备同步、签名安装和覆盖升级仍待对应环境验收。Testing Only 上传已取消。
+2026-12-23，当前代码提交 `ce11004` 的[最近公开云端构建](https://github.com/RongleXie/reelo/actions/runs/51104141214)通过 25 项打包脚本测试、Flutter 分析、170 项 Flutter 测试、格式检查和未签名 ARM64 HAP 构建。该运行的未签名 HAP SHA-256 为 `ac158755919f5a97c6f9f0f24225bcdce86c33dc39075e9153d77e06d51a09e4`，版本为 `0.1.1+2`。正式 Provider 默认使用独立红果目录适配器，源标识为 `hongguo`，兼容 GuoApp 风格的红果剧集 ID 和 Reelo 现有 ID，默认源回归测试通过。近期迭代新增追剧持久化、公开集数更新检查、竖屏上下滑切集、媒体线路契约、完整片库备份恢复、备份导出身份和搜索历史校验，并增加无 DevEco 环境下 HAP 报告模式、备份恢复剪贴板、覆盖、回滚、迟到响应隔离、未加密提示、首页公开集数和观看进度反馈、缺图海报标题占位、详情缺图一致性、追剧卡进度条、首页主推元信息标签、详情题材标签、片库历史卡信息层级、海报卡片进度反馈和主推内容去重。红果请求、解析和媒体校验由 Reelo 自有实现负责。当前红果公开响应未提供备用地址，因此仍只使用主线路。当前公开交付物仍是未签名 HAP，私有签名 workflow 已注册但受账户计费状态阻塞。两集音画、准确续播位置、远程切集、后台恢复、平板、电视、多设备同步、签名安装和覆盖升级仍待对应环境验收。Testing Only 上传已取消。
 
 ## 主要目录
 
