@@ -220,7 +220,7 @@ void main() {
         savedWorkId: 'rain-echo',
       );
       final router = container.read(routerProvider);
-      await tester.tap(find.text('继续观看'));
+      await tester.tap(find.text('原集已失效，重新选集'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<DetailPage>(find.byType(DetailPage)).workId,
