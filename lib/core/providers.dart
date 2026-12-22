@@ -18,8 +18,16 @@ final deviceTypeProvider = FutureProvider<String?>((ref) async {
   }
 });
 
+/// The production catalog source. DemoCatalogRepository is only used by
+/// tests and local preview overrides.
+const defaultCatalogSourceId = 'hongguo';
+const defaultCatalogSourceName = '红果';
+
+CatalogRepository createDefaultCatalogRepository() =>
+    HongguoCatalogRepository();
+
 final catalogRepositoryProvider = Provider<CatalogRepository>(
-  (ref) => HongguoCatalogRepository(),
+  (ref) => createDefaultCatalogRepository(),
 );
 
 final libraryProvider = NotifierProvider<LibraryController, LibrarySnapshot>(
