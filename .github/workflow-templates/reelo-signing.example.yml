@@ -41,13 +41,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: RongleXie/reelo
-          ref: ${{ env.SOURCE_COMMIT }}
-          path: public-source
-          token: ${{ secrets.PUBLIC_REPO_READ_TOKEN }}
-          persist-credentials: false
       - name: Download unsigned HAP from the public repository
         env:
           GH_TOKEN: ${{ secrets.PUBLIC_REPO_READ_TOKEN }}
@@ -95,8 +88,9 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $report = python -B tool/sign_hap.py --studio $env:DEVECO_STUDIO_HOME --input ../incoming/hap/entry-default-unsigned.hap --output signed/entry-default-signed.hap --expected-sha256 $env:EXPECTED_SHA256 | ConvertFrom-Json
-          $source = Get-Content -Raw ../incoming/hap/provenance.json | ConvertFrom-Json
+          if (!(Test-Path sign_hap_private.py)) { throw 'Private signing script is missing' }
+          $report = python -B sign_hap_private.py --studio $env:DEVECO_STUDIO_HOME --input incoming/hap/entry-default-unsigned.hap --output signed/entry-default-signed.hap --provenance incoming/hap/provenance.json --expected-sha256 $env:EXPECTED_SHA256 | ConvertFrom-Json
+          $source = Get-Content -Raw incoming/hap/provenance.json | ConvertFrom-Json
           $delivery = [ordered]@{
             schema = 1
             source = $source.source
@@ -107,13 +101,12 @@ jobs:
           }
           $delivery | ConvertTo-Json -Depth 12 | Set-Content signed/provenance.json -Encoding utf8
           Get-FileHash signed/entry-default-signed.hap | ForEach-Object { "$($_.Hash.ToLowerInvariant())  entry-default-signed.hap" } | Set-Content signed/SHA256SUMS -Encoding ascii
-        working-directory: public-source
       - uses: actions/upload-artifact@v4
         with:
           name: reelo-ohos-signed
           path: |
-            public-source/signed/*.hap
-            public-source/signed/provenance.json
-            public-source/signed/SHA256SUMS
+            signed/*.hap
+            signed/provenance.json
+            signed/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
