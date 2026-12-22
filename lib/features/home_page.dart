@@ -83,6 +83,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         final recent = library.recentProgress
             .take(4)
             .map((p) => p.workId)
+            .where((id) => id != current.id)
             .toList();
         final shelves = data.shelves({current.id, ...recent});
         return RefreshIndicator(
