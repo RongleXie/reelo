@@ -3,11 +3,11 @@ import '../domain/models.dart';
 import 'catalog_repository.dart';
 import 'hongguo_catalog_repository.dart';
 
-/// Reelo's independent compatibility layer for the GuoApp `hongguo` source.
+/// Reelo's independent adapter for the GuoApp `hongguo` source identity.
 ///
 /// The GuoApp module is GPL/private-repository code and is intentionally not
-/// copied into this Apache-2.0 project. This adapter keeps the public source
-/// identity and accepts the stable GuoApp-style IDs while delegating network
+/// copied into this Apache-2.0 project. This adapter maps GuoApp-compatible
+/// identifiers to Reelo's stable IDs, then delegates catalogue requests,
 /// parsing and media validation to Reelo's own Hongguo implementation.
 class HongguoSourceAdapter
     implements
@@ -21,16 +21,7 @@ class HongguoSourceAdapter
 
   static const sourceId = 'hongguo';
   static const sourceName = '红果';
-  static const capabilities = <String>{
-    'search',
-    'recommendations',
-    'catalogState',
-    'cover',
-  };
-
   final HongguoCatalogRepository _repository;
-
-  CatalogRepository get repository => _repository;
 
   @override
   String get searchScopeNotice => _repository.searchScopeNotice;

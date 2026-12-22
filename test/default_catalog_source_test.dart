@@ -19,17 +19,31 @@ void main() {
   });
 
   test('adapter accepts GuoApp-compatible Hongguo identifiers', () async {
-    final adapter = HongguoSourceAdapter(repository: _FakeHongguoRepository());
+    final repository = _FakeHongguoRepository();
+    final adapter = HongguoSourceAdapter(repository: repository);
 
     expect(await adapter.findWork('hongguo:123456'), isNull);
+    expect(repository.lastWorkId, 'hg:123456');
     expect(await adapter.findEpisode('hongguo:123456:v1_abcdefgh'), isNull);
+    expect(repository.lastEpisodeId, 'hg:123456:v1_abcdefgh');
+    expect(await adapter.findWork('hg-series-v1:123456'), isNull);
+    expect(repository.lastWorkId, 'hg:123456');
   });
 }
 
 class _FakeHongguoRepository extends HongguoCatalogRepository {
-  @override
-  Future<Work?> findWork(String workId) async => null;
+  String? lastWorkId;
+  String? lastEpisodeId;
 
   @override
-  Future<Episode?> findEpisode(String episodeId) async => null;
+  Future<Work?> findWork(String workId) async {
+    lastWorkId = workId;
+    return null;
+  }
+
+  @override
+  Future<Episode?> findEpisode(String episodeId) async {
+    lastEpisodeId = episodeId;
+    return null;
+  }
 }
