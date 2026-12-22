@@ -214,18 +214,22 @@ void main() {
   testWidgets(
     'a withdrawn episode offers reselection, then opens the history tab',
     (tester) async {
-      final container = await _openHome(tester, saved: 'missing-episode');
+      final container = await _openHome(
+        tester,
+        saved: 'missing-episode',
+        savedWorkId: 'rain-echo',
+      );
       final router = container.read(routerProvider);
       await tester.tap(find.text('继续观看'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<DetailPage>(find.byType(DetailPage)).workId,
-        'summer-letter',
+        'rain-echo',
       );
       expect(
         container
             .read(libraryProvider)
-            .progressByWorkId['summer-letter']
+            .progressByWorkId['rain-echo']
             ?.episodeId,
         'missing-episode',
       );
