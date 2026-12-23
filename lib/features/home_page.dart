@@ -423,6 +423,13 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final compact = !wide && (large || constraints.maxWidth < 310);
             final posterWidth = (constraints.maxWidth * (wide ? .27 : .38))
                 .clamp(96.0, wide ? 224.0 : 150.0);
+            final infoColumn = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                info,
+                if (wide) ...[const SizedBox(height: 24), actions],
+              ],
+            );
             return DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: radius,
@@ -506,40 +513,32 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           Row(
                             children: [
                               Expanded(
-                                child: AnimatedSwitcher(
-                                  duration: motion
-                                      ? const Duration(milliseconds: 340)
-                                      : Duration.zero,
-                                  switchInCurve: Curves.easeOutCubic,
-                                  switchOutCurve: Curves.easeInCubic,
-                                  transitionBuilder: (child, animation) {
-                                    final position = Tween<Offset>(
-                                      begin: const Offset(.025, 0),
-                                      end: Offset.zero,
-                                    ).animate(animation);
-                                    return FadeTransition(
-                                      opacity: animation,
-                                      child: SlideTransition(
-                                        position: position,
-                                        child: child,
+                                child: television
+                                    ? infoColumn
+                                    : AnimatedSwitcher(
+                                        duration: motion
+                                            ? const Duration(milliseconds: 340)
+                                            : Duration.zero,
+                                        switchInCurve: Curves.easeOutCubic,
+                                        switchOutCurve: Curves.easeInCubic,
+                                        transitionBuilder: (child, animation) {
+                                          final position = Tween<Offset>(
+                                            begin: const Offset(.025, 0),
+                                            end: Offset.zero,
+                                          ).animate(animation);
+                                          return FadeTransition(
+                                            opacity: animation,
+                                            child: SlideTransition(
+                                              position: position,
+                                              child: child,
+                                            ),
+                                          );
+                                        },
+                                        child: KeyedSubtree(
+                                          key: ValueKey(current.id),
+                                          child: infoColumn,
+                                        ),
                                       ),
-                                    );
-                                  },
-                                  child: KeyedSubtree(
-                                    key: ValueKey(current.id),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        info,
-                                        if (wide) ...[
-                                          const SizedBox(height: 24),
-                                          actions,
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
                               ),
                               if (backdrop == null) ...[
                                 SizedBox(width: wide ? 32 : 12),
