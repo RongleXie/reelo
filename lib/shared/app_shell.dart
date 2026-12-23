@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/providers.dart';
 import '../core/theme.dart';
+import '../core/motion.dart';
 import 'cover_light.dart';
 
 export 'cover_light.dart';
@@ -98,7 +99,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             duration: television || MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
+            curve: ReeloMotion.enter,
             builder: (context, value, child) {
               return Opacity(
                 opacity: value,
@@ -582,7 +583,7 @@ class _NavigationButton extends StatelessWidget {
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
                           : const Duration(milliseconds: 220),
-                      curve: Curves.easeOutBack,
+                      curve: ReeloMotion.emphasis,
                       child: Icon(
                         icon,
                         color: selected ? reeloAccent : null,

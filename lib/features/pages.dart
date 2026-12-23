@@ -470,8 +470,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       duration: discoverMotion
                           ? ReeloMotion.standard
                           : Duration.zero,
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
+                      switchInCurve: ReeloMotion.enter,
+                      switchOutCurve: ReeloMotion.exit,
                       transitionBuilder: (child, animation) => FadeTransition(
                         opacity: animation,
                         child: SlideTransition(
@@ -870,8 +870,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           const SizedBox(height: 12),
           AnimatedSwitcher(
             duration: reducedMotion ? Duration.zero : ReeloMotion.standard,
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
+            switchInCurve: ReeloMotion.enter,
+            switchOutCurve: ReeloMotion.exit,
             transitionBuilder: (child, animation) => FadeTransition(
               opacity: animation,
               child: SlideTransition(
@@ -1900,7 +1900,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: 1.0),
             duration: detailMotion ? ReeloMotion.standard : Duration.zero,
-            curve: Curves.easeOutCubic,
+            curve: ReeloMotion.enter,
             builder: (context, value, child) {
               return Opacity(
                 opacity: value,

@@ -1035,8 +1035,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                     else ...[
                       AnimatedSwitcher(
                         duration: controlDuration,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
+                        switchInCurve: ReeloMotion.enter,
+                        switchOutCurve: ReeloMotion.exit,
                         layoutBuilder: (currentChild, previousChildren) =>
                             Stack(
                               fit: StackFit.passthrough,
@@ -1090,8 +1090,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       ),
                       AnimatedSwitcher(
                         duration: controlDuration,
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
+                        switchInCurve: ReeloMotion.enter,
+                        switchOutCurve: ReeloMotion.exit,
                         layoutBuilder: (currentChild, previousChildren) =>
                             Stack(
                               fit: StackFit.passthrough,
@@ -1449,8 +1449,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               MediaQuery.sizeOf(context).height;
           final curve = CurvedAnimation(
             parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
+            curve: ReeloMotion.enter,
+            reverseCurve: ReeloMotion.exit,
           );
           return FadeTransition(
             opacity: curve,

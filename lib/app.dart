@@ -52,7 +52,7 @@ class _StartupRevealState extends State<_StartupReveal>
     )..forward();
     final curve = CurvedAnimation(
       parent: _controller,
-      curve: Curves.easeOutCubic,
+      curve: ReeloMotion.enter,
     );
     _fade = Tween<double>(begin: 1, end: 0).animate(curve);
     _scale = Tween<double>(begin: 1, end: 1.04).animate(curve);
