@@ -1135,13 +1135,66 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return;
     }
     final row = inHeader ? header : playback;
-    final index = row.indexWhere((node) => node.hasFocus);
+    final focused = FocusManager.instance.primaryFocus;
+    final index = row.indexWhere(
+      (node) =>
+          identical(node, focused) ||
+          node.hasFocus ||
+          node.debugLabel == focused?.debugLabel,
+    );
     final next = index + (direction == TraversalDirection.left ? -1 : 1);
     if (index < 0) {
       _playbackFocus.requestFocus();
     } else if (next >= 0 && next < row.length) {
       row[next].requestFocus();
     }
+  }
+
+  bool _activateFocusedControl() {
+    final focused = FocusManager.instance.primaryFocus;
+    if (focused == null) return false;
+    if (_backFocus.hasFocus) {
+      _back();
+      return true;
+    }
+    if (_favoriteFocus.hasFocus) {
+      unawaited(_toggleFavorite(_work!.id));
+      return true;
+    }
+    if (_settingsFocus.hasFocus) {
+      unawaited(_showPreferences());
+      return true;
+    }
+    if (_variantsFocus.hasFocus && _asset?.hasVariants == true) {
+      unawaited(_showMediaVariants());
+      return true;
+    }
+    if (_lockFocus.hasFocus) {
+      unawaited(_setBoost(false));
+      setState(() => _locked = true);
+      return true;
+    }
+    if (_rewindFocus.hasFocus) {
+      _jump(-15);
+      return true;
+    }
+    if (_previousFocus.hasFocus) {
+      _switchEpisode(-1);
+      return true;
+    }
+    if (_playbackFocus.hasFocus) {
+      unawaited(_togglePlayback());
+      return true;
+    }
+    if (_nextFocus.hasFocus) {
+      _switchEpisode(1);
+      return true;
+    }
+    if (_episodesFocus.hasFocus) {
+      unawaited(_showEpisodes());
+      return true;
+    }
+    return false;
   }
 
   Widget _immersiveView(Widget video, Widget header, Widget controls) {
@@ -1193,6 +1246,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             }
             final hidden = !_controlsVisible;
             if (!hidden) {
+              if (event.logicalKey == LogicalKeyboardKey.select ||
+                  event.logicalKey == LogicalKeyboardKey.enter) {
+                return _activateFocusedControl()
+                    ? KeyEventResult.handled
+                    : KeyEventResult.ignored;
+              }
               final direction = switch (event.logicalKey) {
                 LogicalKeyboardKey.arrowUp => TraversalDirection.up,
                 LogicalKeyboardKey.arrowDown => TraversalDirection.down,
