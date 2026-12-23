@@ -1,3 +1,5 @@
+import 'package:flutter/animation.dart';
+
 class ReeloMotion {
   const ReeloMotion._();
 
