@@ -930,6 +930,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   double _videoWidth = 1;
 
   Widget _immersiveView(Widget video, Widget header, Widget controls) {
+    final television = ref.watch(televisionProvider);
+    final reducedMotion = television || MediaQuery.disableAnimationsOf(context);
+    final controlDuration = reducedMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
     if (_locked && ref.read(televisionProvider)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _locked) _unlockFocus.requestFocus();
@@ -1027,53 +1032,98 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           icon: const Icon(Icons.lock_rounded),
                         ),
                       )
-                    else if (_controlsVisible) ...[
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: DecoratedBox(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [Colors.black87, Colors.transparent],
+                    else ...[
+                      IgnorePointer(
+                        ignoring: !_controlsVisible,
+                        child: ExcludeSemantics(
+                          excluding: !_controlsVisible,
+                          child: AnimatedSlide(
+                            offset: _controlsVisible
+                                ? Offset.zero
+                                : const Offset(0, -0.08),
+                            duration: controlDuration,
+                            curve: Curves.easeOutCubic,
+                            child: AnimatedOpacity(
+                              opacity: _controlsVisible ? 1 : 0,
+                              duration: controlDuration,
+                              curve: Curves.easeOutCubic,
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: DecoratedBox(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black87,
+                                        Colors.transparent,
+                                      ],
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      4,
+                                      8,
+                                      28,
+                                    ),
+                                    child: header,
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 4, 8, 28),
-                            child: header,
                           ),
                         ),
                       ),
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: FractionallySizedBox(
-                          widthFactor: 1,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight:
-                                  MediaQuery.sizeOf(context).height * 0.65,
-                            ),
-                            child: DecoratedBox(
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.black54,
-                                    Colors.black87,
-                                  ],
-                                  stops: [0, 0.38, 1],
+                      IgnorePointer(
+                        ignoring: !_controlsVisible,
+                        child: ExcludeSemantics(
+                          excluding: !_controlsVisible,
+                          child: AnimatedSlide(
+                            offset: _controlsVisible
+                                ? Offset.zero
+                                : const Offset(0, 0.08),
+                            duration: controlDuration,
+                            curve: Curves.easeOutCubic,
+                            child: AnimatedOpacity(
+                              opacity: _controlsVisible ? 1 : 0,
+                              duration: controlDuration,
+                              curve: Curves.easeOutCubic,
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: FractionallySizedBox(
+                                  widthFactor: 1,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight:
+                                          MediaQuery.sizeOf(context).height *
+                                          0.65,
+                                    ),
+                                    child: DecoratedBox(
+                                      decoration: const BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.transparent,
+                                            Colors.black54,
+                                            Colors.black87,
+                                          ],
+                                          stops: [0, 0.38, 1],
+                                        ),
+                                      ),
+                                      child: SingleChildScrollView(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          28,
+                                          16,
+                                          12,
+                                        ),
+                                        child: controls,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  28,
-                                  16,
-                                  12,
-                                ),
-                                child: controls,
                               ),
                             ),
                           ),
@@ -1363,6 +1413,30 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         context: context,
         barrierDismissible: true,
         barrierLabel: '关闭',
+        transitionBuilder: (context, animation, secondaryAnimation, child) {
+          if (ref.read(televisionProvider) ||
+              MediaQuery.disableAnimationsOf(context)) {
+            return child;
+          }
+          final side =
+              MediaQuery.sizeOf(context).width >
+              MediaQuery.sizeOf(context).height;
+          final curve = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curve,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: side ? const Offset(0.08, 0) : const Offset(0, 0.08),
+                end: Offset.zero,
+              ).animate(curve),
+              child: child,
+            ),
+          );
+        },
         pageBuilder: (context, animation, secondaryAnimation) {
           if (ref.read(televisionProvider)) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
