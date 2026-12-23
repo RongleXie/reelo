@@ -936,6 +936,7 @@ class _LibraryTab extends StatelessWidget {
 
 class _SavedWorks extends ConsumerStatefulWidget {
   const _SavedWorks({
+    super.key,
     required this.ids,
     required this.history,
     this.followed = false,
