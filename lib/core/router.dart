@@ -53,9 +53,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/play/:workId/:episodeId',
-            pageBuilder: (context, state) => _contentPage(
-              state,
-              PlayerPage(
+            pageBuilder: (context, state) => NoTransitionPage<void>(
+              key: state.pageKey,
+              child: PlayerPage(
                 fromStart: state.uri.queryParameters['start'] == '0',
                 fullscreen: state.uri.queryParameters['fullscreen'] == '1',
                 locked: state.uri.queryParameters['locked'] == '1',
