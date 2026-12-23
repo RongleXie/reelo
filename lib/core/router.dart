@@ -55,6 +55,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => PlayerPage(
               fromStart: state.uri.queryParameters['start'] == '0',
               fullscreen: state.uri.queryParameters['fullscreen'] == '1',
+              adaptive: !state.uri.queryParameters.containsKey('fullscreen'),
+              preview: state.extra is Work ? state.extra as Work : null,
               locked: state.uri.queryParameters['locked'] == '1',
               workId: HongguoSourceAdapter.canonicalId(
                 state.pathParameters['workId']!,

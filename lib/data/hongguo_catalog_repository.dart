@@ -120,8 +120,9 @@ class HongguoCatalogRepository
     for (final entry in _cache.entries) {
       // Unfiltered pages warmed by an earlier query are outside this cursor.
       if (entry.key.startsWith(':') &&
-          int.parse(entry.key.substring(1)) > cursor)
+          int.parse(entry.key.substring(1)) > cursor) {
         continue;
+      }
       final page = entry.value;
       if (!page.expires.isAfter(now)) continue;
       for (final work in page.works) {

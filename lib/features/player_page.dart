@@ -7,6 +7,8 @@ class PlayerPage extends ConsumerStatefulWidget {
     required this.episodeId,
     this.fromStart = false,
     this.fullscreen = false,
+    this.adaptive = true,
+    this.preview,
     this.locked = false,
   });
 
@@ -14,6 +16,8 @@ class PlayerPage extends ConsumerStatefulWidget {
   final String episodeId;
   final bool fromStart;
   final bool fullscreen;
+  final bool adaptive;
+  final Work? preview;
   final bool locked;
 
   @override
@@ -21,7 +25,7 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   PlayerSession? _session;
   CancellationToken? _cancellation;
   PreparableCatalog? _preloader;
@@ -69,7 +73,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   int _generation = 0;
   double? _seekPosition;
   bool _dragging = false;
-  double _verticalDragDistance = 0;
+  late final AnimationController _swipe = AnimationController.unbounded(
+    vsync: this,
+  );
+  double _videoHeight = 1;
+  bool _portrait = false;
+  bool _inline = false;
+  bool get _immersive => _fullscreen || _locked || (_portrait && !_inline);
   Timer? _seekDeadline;
   Duration? _queuedSeek;
   Duration _lastSavedPosition = Duration.zero;
@@ -79,13 +89,30 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void initState() {
     super.initState();
     _fullscreen = widget.fullscreen;
-    _locked = _fullscreen && widget.locked;
+    _locked = widget.locked;
     _fromStart = widget.fromStart;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     if (_fullscreen) _setSystemBars(true);
     _open();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final size = MediaQuery.sizeOf(context);
+    final portrait =
+        widget.adaptive &&
+        size.width < 600 &&
+        size.height > size.width &&
+        MediaQuery.navigationModeOf(context) != NavigationMode.directional;
+    if (_portrait != portrait) {
+      _portrait = portrait;
+      _controlsVisible = true;
+      _swipe.value = 0;
+      _scheduleHide();
+    }
   }
 
   @override
@@ -169,6 +196,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     bool autoPlay = true,
   }) async {
     final attempt = ++_generation;
+    _swipe.value = 0;
+    _controlsVisible = true;
     final request = _foreground && autoPlay ? Object() : null;
     _playRequest = request;
     _flushProgress();
@@ -207,6 +236,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _fail(attempt, '此集已不可用，请重新选集');
         return;
       }
+      if (_immersive) setState(() => _work = work);
       final asset =
           assetOverride ??
           await catalog.findAsset(episode.assetId, cancellation: cancellation);
@@ -400,6 +430,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   void dispose() {
+    _swipe.dispose();
     _backFocus.dispose();
     _favoriteFocus.dispose();
     _variantsFocus.dispose();
@@ -462,6 +493,35 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final episode = _episode;
     final event = _event;
     if (_error != null || work == null || episode == null || event == null) {
+      final preview = work ?? widget.preview;
+      if (_error == null &&
+          _immersive &&
+          preview != null &&
+          preview.id == widget.workId) {
+        return ColoredBox(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _episodeCover(preview),
+              const Center(
+                child: CircularProgressIndicator(color: reeloAccent),
+              ),
+              Align(
+                alignment: Alignment.topLeft,
+                child: IconButton(
+                  tooltip: '返回',
+                  onPressed: _back,
+                  icon: const Icon(
+                    Icons.arrow_back_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
       return ReeloPage(
         child: Column(
           children: [
@@ -545,7 +605,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             onPressed: _showMediaVariants,
             icon: const Icon(Icons.high_quality_outlined),
           ),
-        if (_fullscreen)
+        if (_immersive)
           IconButton(
             focusNode: _lockFocus,
             tooltip: '锁定屏幕',
@@ -557,7 +617,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           ),
       ],
     );
-    final secondaryColor = _fullscreen
+    final secondaryColor = _immersive
         ? Colors.white70
         : Theme.of(context).colorScheme.onSurfaceVariant;
     final timeStyle = TextStyle(
@@ -569,7 +629,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_fullscreen) ...[
+        if (_immersive && !_fullscreen) ...[
+          Text(
+            heading,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+        ] else if (!_fullscreen) ...[
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -616,12 +688,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               onPressed: _awaitingPlayback || _pauseDeadline != null
                   ? null
                   : _togglePlayback,
-              color: _fullscreen ? Colors.white : reeloAccent,
+              color: _immersive ? Colors.white : reeloAccent,
               icon: Icon(
                 playing
                     ? Icons.pause_circle_filled_rounded
                     : Icons.play_circle_fill_rounded,
-                size: 50,
+                size: _immersive ? 36 : 50,
               ),
             ),
             IconButton(
@@ -632,12 +704,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             ),
             IconButton(
               focusNode: _episodesFocus,
-              tooltip: _fullscreen ? '选集' : '全屏播放',
-              onPressed: _fullscreen
+              tooltip: _immersive ? '选集' : '全屏播放',
+              onPressed: _immersive
                   ? _showEpisodes
                   : () => _setFullscreen(true),
               icon: Icon(
-                _fullscreen
+                _immersive
                     ? Icons.video_library_outlined
                     : Icons.fullscreen_rounded,
               ),
@@ -680,7 +752,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       ],
     );
     final video = _video(work, event);
-    if (_fullscreen) return _immersiveView(video, header, controls);
+    if (_immersive) return _immersiveView(video, header, controls);
     final page = ReeloPage(
       bottomPadding: 28,
       child: Column(
@@ -695,18 +767,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   constraints.maxWidth < 360 ||
                   MediaQuery.textScalerOf(context).scale(1) > 1.35;
               final viewport = MediaQuery.sizeOf(context).height;
-              // Leave room for controls and the first episode row on short phones.
-              final maxHeight = wide
-                  ? 620.0
-                  : (viewport - (compact ? 430 : 375)).clamp(180.0, 520.0);
-              final height =
-                  (viewport *
-                          (wide
-                              ? 0.72
-                              : compact
-                              ? 0.40
-                              : 0.52))
-                      .clamp(180.0, maxHeight);
+              final height = wide
+                  ? (viewport * .72).clamp(180.0, 620.0)
+                  : (viewport - 430).clamp(180.0, 520.0);
               final frame = Center(
                 child: SizedBox(
                   width: height * 9 / 16,
@@ -857,7 +920,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       onTap: _locked
           ? null
           : () {
-              if (_fullscreen) {
+              if (_immersive) {
                 setState(() => _controlsVisible = !_controlsVisible);
                 _scheduleHide();
               } else {
@@ -880,48 +943,89 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       onLongPressStart: _locked ? null : (_) => _setBoost(true),
       onLongPressEnd: _locked ? null : (_) => _setBoost(false),
       onLongPressCancel: _locked ? null : () => _setBoost(false),
-      onVerticalDragEnd: _locked
-          ? null
-          : (details) {
-              final velocity = details.primaryVelocity ?? 0;
-              final distance = _verticalDragDistance.abs();
-              if (velocity.abs() > 180 && distance > 80) {
-                _switchEpisode(velocity < 0 ? 1 : -1);
-              }
-              _verticalDragDistance = 0;
-            },
       onVerticalDragStart: _locked
           ? null
           : (_) {
-              _verticalDragDistance = 0;
+              _hideControls?.cancel();
+              _swipe.value = 0;
             },
       onVerticalDragUpdate: _locked
           ? null
           : (details) {
-              _verticalDragDistance += details.delta.dy;
+              if (_switching || _boosting) return;
+              _swipe.value = (_swipe.value + details.delta.dy / _videoHeight)
+                  .clamp(-1.0, 1.0);
             },
+      onVerticalDragCancel: _locked
+          ? null
+          : () => _settleSwipe(0, cancel: true),
+      onVerticalDragEnd: _locked
+          ? null
+          : (details) => _settleSwipe(details.primaryVelocity ?? 0),
       child: LayoutBuilder(
         builder: (context, constraints) {
           _videoWidth = constraints.maxWidth;
+          _videoHeight = constraints.maxHeight.clamp(1.0, double.infinity);
           return ColoredBox(
             color: Colors.black,
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Center(
-                  child: AspectRatio(
-                    aspectRatio: 9 / 16,
-                    child: session is OhosPlayerSession
-                        ? Texture(textureId: session.textureId)
-                        : _WorkImage(
-                            work: work,
-                            asset: work.wideAsset ?? work.posterAsset,
-                          ),
+                AnimatedBuilder(
+                  animation: _swipe,
+                  child: Center(
+                    child: AspectRatio(
+                      key: const ValueKey('episode-frame'),
+                      aspectRatio: 9 / 16,
+                      child: session is OhosPlayerSession
+                          ? Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Texture(textureId: session.textureId),
+                                if (!session.hasFrame) _episodeCover(work),
+                              ],
+                            )
+                          : _episodeCover(work),
+                    ),
                   ),
+                  builder: (context, frame) {
+                    final offset = _swipe.value;
+                    final adjacent = _adjacentEpisode(offset);
+                    final travel = adjacent == null ? offset * .12 : offset;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        FractionalTranslation(
+                          translation: Offset(0, travel),
+                          child: frame,
+                        ),
+                        if (adjacent != null)
+                          FractionalTranslation(
+                            translation: Offset(0, offset - offset.sign),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                _episodeCover(work),
+                                const ColoredBox(color: Colors.black45),
+                                Align(
+                                  alignment: Alignment(
+                                    0,
+                                    offset < 0 ? -.72 : .72,
+                                  ),
+                                  child: _PlaybackBadge(
+                                    '第 ${adjacent.number} 集',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
                 if (session is FakePlayerSession)
                   Positioned(
-                    top: _fullscreen ? 62 : 10,
+                    top: _immersive ? 62 : 10,
                     left: 10,
                     child: const _PlaybackBadge('模拟播放预览'),
                   ),
@@ -947,6 +1051,56 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     );
   }
 
+  Widget _episodeCover(Work work) => Center(
+    child: AspectRatio(
+      aspectRatio: 9 / 16,
+      child: _WorkImage(
+        work: work,
+        asset: work.posterAsset ?? work.featureAsset,
+      ),
+    ),
+  );
+
+  Episode? _adjacentEpisode(double offset) {
+    if (offset == 0 || _episode == null || _work == null) return null;
+    final episodes = _work!.episodes;
+    final index = episodes.indexOf(_episode!) - offset.sign.toInt();
+    return index >= 0 && index < episodes.length ? episodes[index] : null;
+  }
+
+  Future<void> _settleSwipe(double velocity, {bool cancel = false}) async {
+    final attempt = _generation;
+    final offset = _swipe.value;
+    final fling = velocity.abs() >= 550 && offset.abs() * _videoHeight >= 32;
+    final commit =
+        !cancel &&
+        !_locked &&
+        !_boosting &&
+        !_switching &&
+        (fling ? velocity.sign == offset.sign : offset.abs() >= .22);
+    final next = commit ? _adjacentEpisode(offset) : null;
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      try {
+        await _swipe
+            .animateTo(
+              next == null ? 0 : offset.sign,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+            )
+            .orCancel;
+      } on TickerCanceled {
+        return;
+      }
+    }
+    if (!_current(attempt)) return;
+    if (next != null && !_locked && !_panelOpen && _foreground) {
+      await _selectEpisode(next);
+    } else {
+      _swipe.value = 0;
+      _scheduleHide();
+    }
+  }
+
   double _doubleTapX = 0;
   double _videoWidth = 1;
 
@@ -967,8 +1121,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     ];
     final inHeader = header.any((node) => node.hasFocus);
     if (direction == TraversalDirection.up) {
-      if (!inHeader)
+      if (!inHeader) {
         (_seekFocus.hasFocus ? _playbackFocus : _settingsFocus).requestFocus();
+      }
       return;
     }
     if (direction == TraversalDirection.down) {
@@ -1001,7 +1156,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       });
     }
     return PopScope(
-      canPop: false,
+      canPop: !_locked && !_fullscreen && context.canPop(),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -1223,7 +1378,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   void _scheduleHide() {
     _hideControls?.cancel();
-    if (!_fullscreen ||
+    if (!_immersive ||
         _dragging ||
         _seekDeadline != null ||
         _panelOpen ||
@@ -1251,6 +1406,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _setSystemBars(fullscreen);
     setState(() {
       _fullscreen = fullscreen;
+      _inline = !fullscreen;
       _controlsVisible = true;
     });
     _scheduleHide();
@@ -1736,12 +1892,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     try {
       await _closeSession();
       if (!mounted || attempt != _generation) return;
-      final suffix = _locked
-          ? '?fullscreen=1&locked=1'
-          : _fullscreen
-          ? '?fullscreen=1'
-          : '';
-      context.pushReplacement('/play/${episode.workId}/${episode.id}$suffix');
+      final params = <String, String>{
+        if (_fullscreen)
+          'fullscreen': '1'
+        else if (_inline || !widget.adaptive)
+          'fullscreen': '0',
+        if (_locked) 'locked': '1',
+      };
+      final path = Uri(
+        path: '/play/${episode.workId}/${episode.id}',
+        queryParameters: params.isEmpty ? null : params,
+      );
+      context.replace(path.toString(), extra: _work);
     } catch (_) {
       _fail(attempt, '切集失败，请重试');
     }

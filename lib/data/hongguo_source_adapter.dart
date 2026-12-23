@@ -84,8 +84,9 @@ class HongguoSourceAdapter
   static String canonicalId(String value) {
     final trimmed = value.trim();
     for (final prefix in const ['hongguo:', 'hg-series-v1:']) {
-      if (trimmed.startsWith(prefix))
+      if (trimmed.startsWith(prefix)) {
         return 'hg:${trimmed.substring(prefix.length)}';
+      }
     }
     return trimmed;
   }

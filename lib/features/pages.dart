@@ -1351,6 +1351,7 @@ class _HistoryCard extends StatelessWidget {
             _saved == null
                 ? '/detail/${work.id}'
                 : '/play/${work.id}/${progress.episodeId}',
+            extra: work,
           ),
           child: Row(
             children: [
@@ -1788,8 +1789,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       await library.ensureReady();
       if (!mounted ||
           !identical(request, _work) ||
-          !ref.read(libraryProvider).isFollowed(work.id))
+          !ref.read(libraryProvider).isFollowed(work.id)) {
         return;
+      }
       await library.markFollowedSeen(work.id, work.episodes.length);
     } catch (_) {
       if (mounted && identical(request, _work)) _showStorageFailure(context);
@@ -1878,6 +1880,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               TextButton.icon(
                 onPressed: () => context.push(
                   '/play/${work.id}/${work.episodes.first.id}?start=0',
+                  extra: work,
                 ),
                 icon: const Icon(Icons.replay_rounded),
                 label: const Text('从第 1 集看'),
@@ -2304,7 +2307,8 @@ class _DetailActions extends ConsumerWidget {
         final primary = FilledButton.icon(
           onPressed: episode == null
               ? null
-              : () => context.push('/play/${work.id}/${episode.id}'),
+              : () =>
+                    context.push('/play/${work.id}/${episode.id}', extra: work),
           icon: const Icon(Icons.play_arrow_rounded),
           label: Text(
             episode == null

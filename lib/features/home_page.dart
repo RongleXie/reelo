@@ -284,7 +284,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
         _openDetail();
         return;
       }
-      context.push('/play/${work.id}/${episode.id}');
+      context.push('/play/${work.id}/${episode.id}', extra: detail);
     } catch (error) {
       if (!mounted ||
           request != _request ||

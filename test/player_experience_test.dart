@@ -332,6 +332,70 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'portrait fills the width, previews the adjacent episode and springs back',
+    (tester) async {
+      setupPlayer();
+      await open(tester);
+      final frame = find.byKey(const ValueKey('episode-frame'));
+      for (final width in [360.0, 390.0, 399.0, 400.0, 430.0]) {
+        tester.view.physicalSize = Size(width, 844);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(frame).width, width);
+        expect(tester.getSize(frame).height, closeTo(width * 16 / 9, .01));
+        expect(find.byTooltip('选集'), findsOneWidget);
+      }
+      final origin = tester.getCenter(frame);
+      final drag = await tester.startGesture(origin);
+      await drag.moveBy(const Offset(0, -25));
+      await drag.moveBy(const Offset(0, -200));
+      await tester.pump();
+      expect(tester.getCenter(frame).dy, lessThan(origin.dy - 150));
+      expect(find.text('第 2 集'), findsOneWidget);
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(frame), origin);
+      expect(backend.opened, hasLength(1));
+      await tester.timedDrag(
+        frame,
+        const Offset(0, -280),
+        const Duration(seconds: 2),
+      );
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(2));
+      expect(backend.opened.first.currentEvent.status, PlayerStatus.disposed);
+      expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'direct source aliases resolve to canonical playback and history IDs',
+    (tester) async {
+      setupPlayer(catalog: _MixedCatalog());
+      backend.firstSession = FakePlayerSession(
+        duration: const Duration(seconds: 90),
+        label: 'alias',
+      );
+      await openHome(tester);
+      container
+          .read(routerProvider)
+          .go(
+            '/play/hongguo:7714345386122431512/hg-series-v1:7714345386122431512:v1_second',
+          );
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(1));
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(libraryProvider)
+            .progressByWorkId[_remoteWorkId]
+            ?.episodeId,
+        _remoteSecondEpisodeId,
+      );
+    },
+  );
+
   testWidgets('leaving while resolving an asset cancels the lookup', (
     tester,
   ) async {
@@ -840,7 +904,7 @@ void main() {
     tester,
   ) async {
     setupPlayer();
-    await open(tester);
+    await open(tester, query: '?fullscreen=0');
     tester.view.physicalSize = const Size(320, 700);
     await tester.pumpAndSettle();
     expect(find.byTooltip('暂停'), findsOneWidget);
@@ -1279,7 +1343,7 @@ void main() {
     tester,
   ) async {
     setupPlayer();
-    await open(tester);
+    await open(tester, query: '?fullscreen=0');
     await tester.tap(find.byTooltip('全屏播放'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('锁定屏幕'));
