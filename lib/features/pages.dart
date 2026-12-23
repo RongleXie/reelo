@@ -753,6 +753,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider);
+    final television = ref.watch(televisionProvider);
+    final reducedMotion = television || MediaQuery.disableAnimationsOf(context);
     return ReeloPage(
       title: '片库',
       child: Column(
@@ -764,6 +766,22 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ? Theme.of(context).colorScheme.surfaceContainerHighest
                   : const Color(0xFF15161B),
               borderRadius: BorderRadius.circular(30),
+              border: Border.all(
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: .72),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? .12
+                        : .04,
+                  ),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
             child: Padding(
               padding: const EdgeInsets.all(4),
@@ -824,18 +842,34 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               ),
             ),
           const SizedBox(height: 12),
-          _SavedWorks(
-            checked: _editing ? _checked : null,
-            onCheck: (id) => setState(() {
-              if (!_checked.add(id)) _checked.remove(id);
-            }),
-            ids: switch (_selected) {
-              0 => library.favoriteWorkIds.toList(),
-              1 => library.recentProgress.map((item) => item.workId).toList(),
-              _ => library.followedWorkIds.toList(),
-            },
-            history: _selected == 1,
-            followed: _selected == 2,
+          AnimatedSwitcher(
+            duration: reducedMotion ? Duration.zero : ReeloMotion.standard,
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, .025),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+            child: _SavedWorks(
+              key: ValueKey(_selected),
+              checked: _editing ? _checked : null,
+              onCheck: (id) => setState(() {
+                if (!_checked.add(id)) _checked.remove(id);
+              }),
+              ids: switch (_selected) {
+                0 => library.favoriteWorkIds.toList(),
+                1 => library.recentProgress.map((item) => item.workId).toList(),
+                _ => library.followedWorkIds.toList(),
+              },
+              history: _selected == 1,
+              followed: _selected == 2,
+            ),
           ),
         ],
       ),
@@ -887,8 +921,11 @@ class _LibraryTab extends StatelessWidget {
           Text(
             '$count',
             style: TextStyle(
-              fontSize: 13,
-              color: selected ? Theme.of(context).colorScheme.primary : null,
+              fontSize: 12,
+              color: selected
+                  ? Theme.of(context).colorScheme.primary
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -1428,164 +1465,217 @@ class ProfilePage extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 26),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 20),
+          DecoratedBox(
             decoration: BoxDecoration(
-              border: Border.symmetric(
-                horizontal: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
+              gradient: LinearGradient(
+                colors: [
+                  Theme.of(context).colorScheme.surfaceContainerHighest,
+                  Theme.of(context).colorScheme.surface,
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-            ),
-            child: Row(
-              children: [
-                for (final item in [
-                  (count: library.favoriteWorkIds.length, label: '我的收藏'),
-                  (count: library.progressByWorkId.length, label: '观看历史'),
-                  (count: library.followedWorkIds.length, label: '追剧'),
-                ])
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text(
-                          '${item.count}',
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          item.label,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: Theme.of(context).brightness == Brightness.dark
+                        ? .14
+                        : .04,
                   ),
+                  blurRadius: 22,
+                  offset: const Offset(0, 10),
+                ),
               ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Row(
+                children: [
+                  for (final item in [
+                    (
+                      count: library.favoriteWorkIds.length,
+                      label: '我的收藏',
+                      icon: Icons.bookmark_rounded,
+                    ),
+                    (
+                      count: library.progressByWorkId.length,
+                      label: '观看历史',
+                      icon: Icons.history_rounded,
+                    ),
+                    (
+                      count: library.followedWorkIds.length,
+                      label: '追剧',
+                      icon: Icons.notifications_none_rounded,
+                    ),
+                  ])
+                    Expanded(
+                      child: Column(
+                        children: [
+                          Icon(
+                            item.icon,
+                            size: 18,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${item.count}',
+                            style: const TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            item.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 24),
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                SwitchListTile.adaptive(
-                  title: const Text('自动连播'),
-                  value: library.autoPlay,
-                  secondary: const Icon(Icons.skip_next_rounded),
-                  onChanged: (value) => _saveLibraryChange(
-                    context,
-                    ref
-                        .read(libraryProvider.notifier)
-                        .setPlaybackPreferences(autoPlay: value),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.speed_rounded),
-                  title: const Text('默认倍速'),
-                  trailing: DropdownButton<double>(
-                    value: library.playbackSpeed,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (final speed in playbackSpeeds)
-                        DropdownMenuItem(value: speed, child: Text('$speed×')),
-                    ],
+          Text('播放偏好', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 10),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  SwitchListTile.adaptive(
+                    title: const Text('自动连播'),
+                    value: library.autoPlay,
+                    secondary: const Icon(Icons.skip_next_rounded),
                     onChanged: (value) => _saveLibraryChange(
                       context,
                       ref
                           .read(libraryProvider.notifier)
-                          .setPlaybackPreferences(playbackSpeed: value),
+                          .setPlaybackPreferences(autoPlay: value),
                     ),
                   ),
-                ),
-                SwitchListTile.adaptive(
-                  title: const Text('紧凑海报'),
-                  value: library.compactPosters,
-                  secondary: const Icon(Icons.grid_view_rounded),
-                  onChanged: (value) => _saveLibraryChange(
-                    context,
-                    ref
-                        .read(libraryProvider.notifier)
-                        .setAppearance(compactPosters: value),
-                  ),
-                ),
-                SwitchListTile.adaptive(
-                  title: const Text('浅色外观'),
-                  value: library.lightTheme,
-                  secondary: const Icon(Icons.light_mode_outlined),
-                  onChanged: (value) => _saveLibraryChange(
-                    context,
-                    ref
-                        .read(libraryProvider.notifier)
-                        .setAppearance(lightTheme: value),
-                  ),
-                ),
-                const Divider(height: 1, indent: 52),
-                const LibraryTransferTile(),
-                const LibraryBackupTile(),
-                const ListTile(
-                  leading: Icon(Icons.storage_rounded),
-                  title: Text('本地观看数据'),
-                  subtitle: Text('收藏与观看进度保存在本机'),
-                ),
-                const Divider(height: 1, indent: 52),
-                ListTile(
-                  leading: const Icon(Icons.cleaning_services_outlined),
-                  title: const Text('清除观看数据'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () async {
-                    final shouldClear = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogContext) => AlertDialog(
-                        title: const Text('清除观看数据？'),
-                        content: const Text('这会删除本机收藏、追剧和观看进度，且无法恢复。'),
-                        actions: [
-                          TextButton(
-                            onPressed: () =>
-                                Navigator.pop(dialogContext, false),
-                            child: const Text('取消'),
+                  ListTile(
+                    leading: const Icon(Icons.speed_rounded),
+                    title: const Text('默认倍速'),
+                    trailing: DropdownButton<double>(
+                      value: library.playbackSpeed,
+                      underline: const SizedBox.shrink(),
+                      items: [
+                        for (final speed in playbackSpeeds)
+                          DropdownMenuItem(
+                            value: speed,
+                            child: Text('$speed×'),
                           ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(dialogContext, true),
-                            child: const Text('清除'),
-                          ),
-                        ],
+                      ],
+                      onChanged: (value) => _saveLibraryChange(
+                        context,
+                        ref
+                            .read(libraryProvider.notifier)
+                            .setPlaybackPreferences(playbackSpeed: value),
                       ),
-                    );
-                    if (shouldClear != true) return;
-                    try {
-                      await ref.read(libraryProvider.notifier).clear();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('观看数据已清除')),
-                        );
-                      }
-                    } catch (_) {
-                      if (context.mounted) _showStorageFailure(context);
-                    }
-                  },
-                ),
-                const Divider(height: 1, indent: 52),
-                ListTile(
-                  leading: const Icon(Icons.info_outline_rounded),
-                  title: const Text('关于 Reelo'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => showAboutDialog(
-                    context: context,
-                    applicationName: 'Reelo',
-                    applicationVersion: '0.1.1',
-                    children: const [Text('面向手机、平板与电视的短剧观看体验。')],
+                    ),
                   ),
-                ),
-              ],
+                  SwitchListTile.adaptive(
+                    title: const Text('紧凑海报'),
+                    value: library.compactPosters,
+                    secondary: const Icon(Icons.grid_view_rounded),
+                    onChanged: (value) => _saveLibraryChange(
+                      context,
+                      ref
+                          .read(libraryProvider.notifier)
+                          .setAppearance(compactPosters: value),
+                    ),
+                  ),
+                  SwitchListTile.adaptive(
+                    title: const Text('浅色外观'),
+                    value: library.lightTheme,
+                    secondary: const Icon(Icons.light_mode_outlined),
+                    onChanged: (value) => _saveLibraryChange(
+                      context,
+                      ref
+                          .read(libraryProvider.notifier)
+                          .setAppearance(lightTheme: value),
+                    ),
+                  ),
+                  const Divider(height: 1, indent: 52),
+                  const LibraryTransferTile(),
+                  const LibraryBackupTile(),
+                  const ListTile(
+                    leading: Icon(Icons.storage_rounded),
+                    title: Text('本地观看数据'),
+                    subtitle: Text('收藏与观看进度保存在本机'),
+                  ),
+                  const Divider(height: 1, indent: 52),
+                  ListTile(
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: const Text('清除观看数据'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      final shouldClear = await showDialog<bool>(
+                        context: context,
+                        builder: (dialogContext) => AlertDialog(
+                          title: const Text('清除观看数据？'),
+                          content: const Text('这会删除本机收藏、追剧和观看进度，且无法恢复。'),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.pop(dialogContext, false),
+                              child: const Text('取消'),
+                            ),
+                            FilledButton(
+                              onPressed: () =>
+                                  Navigator.pop(dialogContext, true),
+                              child: const Text('清除'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (shouldClear != true) return;
+                      try {
+                        await ref.read(libraryProvider.notifier).clear();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('观看数据已清除')),
+                          );
+                        }
+                      } catch (_) {
+                        if (context.mounted) _showStorageFailure(context);
+                      }
+                    },
+                  ),
+                  const Divider(height: 1, indent: 52),
+                  ListTile(
+                    leading: const Icon(Icons.info_outline_rounded),
+                    title: const Text('关于 Reelo'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showAboutDialog(
+                      context: context,
+                      applicationName: 'Reelo',
+                      applicationVersion: '0.1.1',
+                      children: const [Text('面向手机、平板与电视的短剧观看体验。')],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
