@@ -2234,73 +2234,100 @@ class _DetailActions extends ConsumerWidget {
     final episode = progress == null
         ? work.episodes.firstOrNull
         : work.episodes.where((e) => e.id == progress!.episodeId).firstOrNull;
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton.icon(
-            onPressed: episode == null
-                ? null
-                : () => context.push('/play/${work.id}/${episode.id}'),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: Text(
-              episode == null
-                  ? '暂无可续播剧集'
-                  : progress == null
-                  ? '开始观看'
-                  : '续看第 ${episode.number} 集',
-            ),
-          ),
+    final favoriteButton = OutlinedButton.icon(
+      onPressed: () async {
+        try {
+          await ref.read(libraryProvider.notifier).toggleFavorite(work.id);
+        } catch (_) {
+          if (context.mounted) _showStorageFailure(context);
+        }
+      },
+      icon: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : ReeloMotion.fast,
+        transitionBuilder: (child, animation) =>
+            ScaleTransition(scale: animation, child: child),
+        child: Icon(
+          favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+          key: ValueKey(favorite),
+          size: 19,
         ),
-        const SizedBox(width: 10),
-        OutlinedButton.icon(
-          onPressed: () async {
-            try {
-              await ref.read(libraryProvider.notifier).toggleFavorite(work.id);
-            } catch (_) {
-              if (context.mounted) _showStorageFailure(context);
-            }
-          },
-          icon: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : ReeloMotion.fast,
-            transitionBuilder: (child, animation) =>
-                ScaleTransition(scale: animation, child: child),
-            child: Icon(
-              favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-              key: ValueKey(favorite),
-              size: 19,
-            ),
+      ),
+      label: Text(favorite ? '已收藏' : '收藏'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: favorite
+            ? reeloAccent
+            : Theme.of(context).colorScheme.onSurface,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+      ),
+    );
+    final followButton = IconButton.filledTonal(
+      tooltip: followed ? '取消追剧' : '追剧',
+      onPressed: () async {
+        try {
+          await ref
+              .read(libraryProvider.notifier)
+              .toggleFollow(
+                work.id,
+                availableEpisodeCount: work.episodes.length,
+              );
+        } catch (_) {
+          if (context.mounted) _showStorageFailure(context);
+        }
+      },
+      style: IconButton.styleFrom(
+        foregroundColor: followed ? reeloAccent : null,
+        backgroundColor: followed
+            ? reeloAccent.withValues(alpha: .14)
+            : Theme.of(context).colorScheme.surfaceContainerHighest,
+      ),
+      icon: Icon(
+        followed ? Icons.notifications_active : Icons.notifications_none,
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 390;
+        final primary = FilledButton.icon(
+          onPressed: episode == null
+              ? null
+              : () => context.push('/play/${work.id}/${episode.id}'),
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: Text(
+            episode == null
+                ? '暂无可续播剧集'
+                : progress == null
+                ? '开始观看'
+                : '续看第 ${episode.number} 集',
           ),
-          label: Text(favorite ? '已收藏' : '收藏'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: favorite
-                ? reeloAccent
-                : Theme.of(context).colorScheme.onSurface,
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-          ),
-        ),
-        const SizedBox(width: 4),
-        IconButton(
-          tooltip: followed ? '取消追剧' : '追剧',
-          onPressed: () async {
-            try {
-              await ref
-                  .read(libraryProvider.notifier)
-                  .toggleFollow(
-                    work.id,
-                    availableEpisodeCount: work.episodes.length,
-                  );
-            } catch (_) {
-              if (context.mounted) _showStorageFailure(context);
-            }
-          },
-          color: followed ? reeloAccent : null,
-          icon: Icon(
-            followed ? Icons.notifications_active : Icons.notifications_none,
-          ),
-        ),
-      ],
+        );
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              primary,
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: favoriteButton),
+                  const SizedBox(width: 8),
+                  followButton,
+                ],
+              ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: primary),
+            const SizedBox(width: 10),
+            favoriteButton,
+            const SizedBox(width: 4),
+            followButton,
+          ],
+        );
+      },
     );
   }
 }
@@ -2479,43 +2506,66 @@ class _EpisodeNumber extends StatelessWidget {
   final bool selected;
   final bool replaceRoute;
   @override
-  Widget build(BuildContext context) => Material(
-    color: selected
-        ? reeloAccent
-        : Theme.of(context).colorScheme.surfaceContainerHighest,
-    borderRadius: BorderRadius.circular(11),
-    child: InkWell(
-      focusNode: focusNode,
-      autofocus: focusNode != null,
-      borderRadius: BorderRadius.circular(11),
-      onTap: selected && focusNode == null && (replaceRoute || onSelect != null)
-          ? null
-          : () {
-              if (onSelect != null) {
-                onSelect!(episode);
-                return;
-              }
-              final path = '/play/${work.id}/${episode.id}';
-              if (replaceRoute) {
-                context.pushReplacement(path);
-              } else {
-                context.push(path);
-              }
-            },
-      child: Center(
-        child: Text(
-          '${episode.number}',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: selected
-                ? Colors.white
-                : Theme.of(context).colorScheme.onSurface,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: selected
+            ? const LinearGradient(
+                colors: [reeloAccent, Color(0xFFD52C63)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : null,
+        color: selected ? null : colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: selected
+              ? Colors.white.withValues(alpha: .18)
+              : colors.outlineVariant.withValues(alpha: .6),
+        ),
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: reeloAccent.withValues(alpha: .20),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
+      ),
+      child: InkWell(
+        focusNode: focusNode,
+        autofocus: focusNode != null,
+        borderRadius: BorderRadius.circular(11),
+        onTap:
+            selected && focusNode == null && (replaceRoute || onSelect != null)
+            ? null
+            : () {
+                if (onSelect != null) {
+                  onSelect!(episode);
+                  return;
+                }
+                final path = '/play/${work.id}/${episode.id}';
+                if (replaceRoute) {
+                  context.pushReplacement(path);
+                } else {
+                  context.push(path);
+                }
+              },
+        child: Center(
+          child: Text(
+            '${episode.number}',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: selected ? Colors.white : colors.onSurface,
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _WorkGrid extends ConsumerWidget {
