@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -42,19 +43,25 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/detail/:workId',
-            builder: (context, state) => DetailPage(
-              workId: state.pathParameters['workId']!,
-              preview: state.extra is Work ? state.extra as Work : null,
+            pageBuilder: (context, state) => _contentPage(
+              state,
+              DetailPage(
+                workId: state.pathParameters['workId']!,
+                preview: state.extra is Work ? state.extra as Work : null,
+              ),
             ),
           ),
           GoRoute(
             path: '/play/:workId/:episodeId',
-            builder: (context, state) => PlayerPage(
-              fromStart: state.uri.queryParameters['start'] == '0',
-              fullscreen: state.uri.queryParameters['fullscreen'] == '1',
-              locked: state.uri.queryParameters['locked'] == '1',
-              workId: state.pathParameters['workId']!,
-              episodeId: state.pathParameters['episodeId']!,
+            pageBuilder: (context, state) => _contentPage(
+              state,
+              PlayerPage(
+                fromStart: state.uri.queryParameters['start'] == '0',
+                fullscreen: state.uri.queryParameters['fullscreen'] == '1',
+                locked: state.uri.queryParameters['locked'] == '1',
+                workId: state.pathParameters['workId']!,
+                episodeId: state.pathParameters['episodeId']!,
+              ),
             ),
           ),
         ],
@@ -64,3 +71,32 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+CustomTransitionPage<void> _contentPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    child: child,
+    transitionDuration: const Duration(milliseconds: 360),
+    reverseTransitionDuration: const Duration(milliseconds: 240),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      if (MediaQuery.disableAnimationsOf(context)) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      final position = Tween<Offset>(
+        begin: const Offset(0, .035),
+        end: Offset.zero,
+      ).animate(curved);
+      final scale = Tween<double>(begin: .985, end: 1).animate(curved);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: position,
+          child: ScaleTransition(scale: scale, child: child),
+        ),
+      );
+    },
+  );
+}

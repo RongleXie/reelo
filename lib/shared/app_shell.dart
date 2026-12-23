@@ -90,10 +90,31 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
       child: widget.child,
     );
+    final showDock = _destinations.any((item) => item.path == location);
+    final transitionedChild = AnimatedSwitcher(
+      duration: !showDock || MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      reverseDuration: !showDock || MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final position = Tween<Offset>(
+          begin: const Offset(0, .018),
+          end: Offset.zero,
+        ).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(position: position, child: child),
+        );
+      },
+      child: KeyedSubtree(key: ValueKey(location), child: child),
+    );
     final surface = Theme.of(context).scaffoldBackgroundColor;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = location == '/' ? _coverLight : reeloAccent;
-    final showDock = _destinations.any((item) => item.path == location);
     final navigation = Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousFocusIntent(),
@@ -161,14 +182,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 _focusDestination();
                               }
                             },
-                            child: child,
+                            child: transitionedChild,
                           ),
                         ),
                       ],
                     )
                   : Stack(
                       children: [
-                        Positioned.fill(child: child),
+                        Positioned.fill(child: transitionedChild),
                         if (showDock)
                           Positioned(
                             left: 0,
@@ -540,19 +561,45 @@ class _NavigationButton extends StatelessWidget {
         ),
         child: television
             ? Text(label, style: const TextStyle(fontSize: 20))
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, color: selected ? reeloAccent : null, size: 21),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
+            : AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                padding: EdgeInsets.symmetric(
+                  horizontal: selected ? 10 : 8,
+                  vertical: 2,
+                ),
+                decoration: selected
+                    ? BoxDecoration(
+                        color: reeloAccent.withValues(alpha: .13),
+                        borderRadius: BorderRadius.circular(20),
+                      )
+                    : null,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AnimatedScale(
+                      scale: selected ? 1.08 : 1,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: Curves.easeOutBack,
+                      child: Icon(
+                        icon,
+                        color: selected ? reeloAccent : null,
+                        size: 21,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
               ),
       ),
     );

@@ -505,15 +505,39 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           Row(
                             children: [
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    info,
-                                    if (wide) ...[
-                                      const SizedBox(height: 24),
-                                      actions,
-                                    ],
-                                  ],
+                                child: AnimatedSwitcher(
+                                  duration: motion
+                                      ? const Duration(milliseconds: 340)
+                                      : Duration.zero,
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) {
+                                    final position = Tween<Offset>(
+                                      begin: const Offset(.025, 0),
+                                      end: Offset.zero,
+                                    ).animate(animation);
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: SlideTransition(
+                                        position: position,
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: KeyedSubtree(
+                                    key: ValueKey(current.id),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        info,
+                                        if (wide) ...[
+                                          const SizedBox(height: 24),
+                                          actions,
+                                        ],
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
                               if (backdrop == null) ...[
@@ -528,10 +552,16 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                         duration: motion
                                             ? const Duration(milliseconds: 260)
                                             : Duration.zero,
-                                        child: PosterArtwork(
-                                          key: ValueKey(current.id),
-                                          work: current,
-                                          showMetadata: false,
+                                        child: HeroMode(
+                                          enabled: motion,
+                                          child: Hero(
+                                            tag: 'poster-${current.id}',
+                                            child: PosterArtwork(
+                                              key: ValueKey(current.id),
+                                              work: current,
+                                              showMetadata: false,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ),
