@@ -91,7 +91,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: widget.child,
     );
     final showDock = _destinations.any((item) => item.path == location);
-    final transitionedChild = showDock
+    final transitionedChild = television
+        ? child
+        : showDock
         ? TweenAnimationBuilder<double>(
             key: ValueKey(location),
             tween: Tween(begin: 0.0, end: 1.0),
