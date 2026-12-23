@@ -1688,6 +1688,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           );
         }
         final library = ref.watch(libraryProvider);
+        final detailMotion =
+            !MediaQuery.disableAnimationsOf(context) &&
+            MediaQuery.navigationModeOf(context) != NavigationMode.directional;
         if (library.isFollowed(work.id) &&
             library.followedEpisodeCounts[work.id] != work.episodes.length) {
           final messenger = ScaffoldMessenger.of(context);
@@ -1776,79 +1779,97 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           selectedId: library.progressByWorkId[work.id]?.episodeId,
         );
         return ReeloPage(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const _PageBack(),
-                  const Spacer(),
-                  if (work.isRemote)
-                    IconButton(
-                      tooltip: '复制作品链接',
-                      icon: const Icon(Icons.ios_share_rounded),
-                      onPressed: () async {
-                        final link = Uri.https('hongguoduanju.com', '/detail', {
-                          'series_id': work.id.substring(3),
-                        });
-                        try {
-                          await Clipboard.setData(
-                            ClipboardData(text: link.toString()),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: detailMotion
+                ? const Duration(milliseconds: 320)
+                : Duration.zero,
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) {
+              return Opacity(
+                opacity: value,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - value) * 8),
+                  child: child,
+                ),
+              );
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const _PageBack(),
+                    const Spacer(),
+                    if (work.isRemote)
+                      IconButton(
+                        tooltip: '复制作品链接',
+                        icon: const Icon(Icons.ios_share_rounded),
+                        onPressed: () async {
+                          final link = Uri.https(
+                            'hongguoduanju.com',
+                            '/detail',
+                            {'series_id': work.id.substring(3)},
                           );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('作品链接已复制')),
+                          try {
+                            await Clipboard.setData(
+                              ClipboardData(text: link.toString()),
                             );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('作品链接已复制')),
+                              );
+                            }
+                          } on PlatformException {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('暂时无法复制链接')),
+                              );
+                            }
                           }
-                        } on PlatformException {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('暂时无法复制链接')),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth > 760) {
-                    return Row(
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth > 760) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 5, child: info),
+                          const SizedBox(width: 40),
+                          Expanded(flex: 4, child: selection),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [info, const SizedBox(height: 30), selection],
+                    );
+                  },
+                ),
+                FutureBuilder<List<Work>>(
+                  future: _related ??= _recommendations(work),
+                  builder: (context, snapshot) {
+                    final related = snapshot.data;
+                    if (related == null || related.isEmpty) {
+                      return const SizedBox.shrink();
+                    }
+                    return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 5, child: info),
-                        const SizedBox(width: 40),
-                        Expanded(flex: 4, child: selection),
+                        const SizedBox(height: 28),
+                        const _SectionHeading(title: '同题材好剧'),
+                        const SizedBox(height: 12),
+                        _WorkRow(works: related),
                       ],
                     );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [info, const SizedBox(height: 30), selection],
-                  );
-                },
-              ),
-              FutureBuilder<List<Work>>(
-                future: _related ??= _recommendations(work),
-                builder: (context, snapshot) {
-                  final related = snapshot.data;
-                  if (related == null || related.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 28),
-                      const _SectionHeading(title: '同题材好剧'),
-                      const SizedBox(height: 12),
-                      _WorkRow(works: related),
-                    ],
-                  );
-                },
-              ),
-            ],
+                  },
+                ),
+              ],
+            ),
           ),
         );
       },
