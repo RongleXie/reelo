@@ -9,6 +9,7 @@ import '../core/cancellation_token.dart';
 import '../core/providers.dart';
 import '../core/router.dart';
 import '../core/theme.dart';
+import '../core/motion.dart';
 import '../data/catalog_repository.dart';
 import '../data/library_repository.dart';
 import '../domain/models.dart';
@@ -1781,9 +1782,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         return ReeloPage(
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: 1.0),
-            duration: detailMotion
-                ? const Duration(milliseconds: 320)
-                : Duration.zero,
+            duration: detailMotion ? ReeloMotion.standard : Duration.zero,
             curve: Curves.easeOutCubic,
             builder: (context, value, child) {
               return Opacity(
@@ -2147,7 +2146,7 @@ class _DetailActions extends ConsumerWidget {
           icon: AnimatedSwitcher(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
-                : const Duration(milliseconds: 180),
+                : ReeloMotion.fast,
             transitionBuilder: (child, animation) =>
                 ScaleTransition(scale: animation, child: child),
             child: Icon(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/router.dart';
 import 'core/providers.dart';
 import 'core/theme.dart';
+import 'core/motion.dart';
 
 class ReeloApp extends ConsumerWidget {
   const ReeloApp({super.key});
@@ -47,7 +48,7 @@ class _StartupRevealState extends State<_StartupReveal>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: ReeloMotion.emphasized,
     )..forward();
     final curve = CurvedAnimation(
       parent: _controller,

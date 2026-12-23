@@ -400,9 +400,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                         ),
                         onPressed: () => widget.onSelect(i),
                         child: AnimatedContainer(
-                          duration: motion
-                              ? const Duration(milliseconds: 180)
-                              : Duration.zero,
+                          duration: motion ? ReeloMotion.fast : Duration.zero,
                           height: 4,
                           width: i == widget.selected ? 25 : 10,
                           decoration: BoxDecoration(
@@ -464,7 +462,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                               )
                             : AnimatedSwitcher(
                                 duration: motion
-                                    ? const Duration(milliseconds: 320)
+                                    ? ReeloMotion.standard
                                     : Duration.zero,
                                 layoutBuilder: (child, previous) => Stack(
                                   fit: StackFit.expand,
@@ -523,7 +521,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                       onTap: _openDetail,
                                       child: AnimatedSwitcher(
                                         duration: motion
-                                            ? const Duration(milliseconds: 260)
+                                            ? ReeloMotion.standard
                                             : Duration.zero,
                                         child: HeroMode(
                                           enabled: motion,
