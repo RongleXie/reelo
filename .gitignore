@@ -58,3 +58,11 @@ app.*.map.json
 key.properties
 ohos/signing/
 /ohos/har/
+
+# Local planning and review workspace
+.agents/
+.codex/
+.omx/
+.trellis/
+DESIGN.md
+Reelo功能完成度与差距清单.md
