@@ -91,13 +91,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: widget.child,
     );
     final showDock = _destinations.any((item) => item.path == location);
-    final transitionedChild = television
-        ? child
-        : showDock
+    final transitionedChild = showDock
         ? TweenAnimationBuilder<double>(
             key: ValueKey(location),
             tween: Tween(begin: 0.0, end: 1.0),
-            duration: MediaQuery.disableAnimationsOf(context)
+            duration: television || MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 280),
             curve: Curves.easeOutCubic,
