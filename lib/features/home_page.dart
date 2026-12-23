@@ -305,7 +305,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
 
   @override
   Widget build(BuildContext context) {
-    final motion = !MediaQuery.disableAnimationsOf(context);
+    final television = ref.watch(televisionProvider);
+    final motion = !television && !MediaQuery.disableAnimationsOf(context);
     final current = work;
     final saved = widget.progress;
     final episode = current.episodes
