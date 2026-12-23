@@ -4,7 +4,7 @@
 
 ## 当前状态 · 2026-12-23
 
-当前候选以 [`../12-13-reelo-delivery/current-candidate.md`](../12-13-reelo-delivery/current-candidate.md) 为准。公开 main 为 `c9edb2e`（启动品牌渐入），应用代码基线为 `c9edb2e284ad016bbaefb27e39bc5c093920f324`，公开运行 `51263285544` 成功生成未签名 ARM64 HAP。功能清单当前为 63 项已验证、1 项已实现、13 项待验收、1 项部分完成。签名运行 `49999395941` 和 `50000105532` 均在 Runner 分配前因账户付款或 spending limit 失败。当前待验收包括 A03、E03、E05、E07、E08、E12、F04、F07、F12、G06、G08、G09、H01，H07 为部分完成。
+当前候选以 [`../12-13-reelo-delivery/current-candidate.md`](../12-13-reelo-delivery/current-candidate.md) 为准。公开 main 为 `7ce033b`（集中动效时长），应用代码基线为 `7ce033ba4d2711648b4855f04a4744ce307eb8d3`，公开运行 `51267425861` 成功生成未签名 ARM64 HAP。功能清单当前为 63 项已验证、1 项已实现、13 项待验收、1 项部分完成。签名运行 `49999395941` 和 `50000105532` 均在 Runner 分配前因账户付款或 spending limit 失败。当前待验收包括 A03、E03、E05、E07、E08、E12、F04、F07、F12、G06、G08、G09、H01，H07 为部分完成。
 
 Testing Only 上传已取消。后续交付顺序是账单恢复后重新生成当前候选的开发签名 HAP，独立验签，执行真机 P0、覆盖升级和重启数据验收。
 
