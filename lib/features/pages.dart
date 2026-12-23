@@ -229,6 +229,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   @override
   Widget build(BuildContext context) {
     final catalog = ref.read(catalogRepositoryProvider);
+    final discoverMotion =
+        MediaQuery.navigationModeOf(context) != NavigationMode.directional &&
+        !MediaQuery.disableAnimationsOf(context);
     return ReeloPage(
       controller: _scroll,
       child: Column(
@@ -463,18 +466,41 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       onAction: () => _selectGenre(''),
                     )
                   else ...[
-                    _SectionHeading(
-                      title: _query.isNotEmpty
-                          ? '搜索结果'
-                          : _mood.isNotEmpty
-                          ? _mood
-                          : _genre.isEmpty
-                          ? '全部短剧'
-                          : _genre,
-                      action: '${works.length} 部',
+                    AnimatedSwitcher(
+                      duration: discoverMotion
+                          ? ReeloMotion.standard
+                          : Duration.zero,
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, .018),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: Column(
+                        key: ValueKey('$_query|$_genre|$_mood|${works.length}'),
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SectionHeading(
+                            title: _query.isNotEmpty
+                                ? '搜索结果'
+                                : _mood.isNotEmpty
+                                ? _mood
+                                : _genre.isEmpty
+                                ? '全部短剧'
+                                : _genre,
+                            action: '${works.length} 部',
+                          ),
+                          const SizedBox(height: 16),
+                          _WorkGrid(works: works),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 16),
-                    _WorkGrid(works: works),
                   ],
                   if (_query.isEmpty
                       ? catalog.supportsPagination && _hasMore
