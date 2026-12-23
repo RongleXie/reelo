@@ -7,7 +7,7 @@
 | 字段 | 值 |
 |---|---|
 | 公开仓库 | RongleXie/reelo |
-| 公开 main | 12754c4（候选文档同步） |
+| 应用候选提交 | 7ce033b（集中动效时长） |
 | 应用代码基线 | 7ce033ba4d2711648b4855f04a4744ce307eb8d3 |
 | 公开构建运行 | 51267425861，成功 |
 | 版本 | 0.1.1+2 |
@@ -22,7 +22,7 @@
 
 ## 工作区后续变更
 
-当前应用候选为 `7ce033b`，远程 main 现为 `12754c4`，该提交只同步交付文档。公开运行 `51267425861` 通过 171 项 Flutter 测试、25 项打包脚本测试、分析、格式检查和未签名 ARM64 HAP 构建。正式 Provider 默认使用独立 `HongguoSourceAdapter`，源标识为 `hongguo`，兼容 GuoApp 风格的红果剧集 ID 和 Reelo 现有 ID，默认源回归测试已通过。播放器沉浸层的控件淡入、轻微位移和浮层过渡，以及启动品牌渐入已通过质量门。动效时长已集中到共享 motion token。HAP、provenance 和 SHA256SUMS 已下载并核对，签名 dry run 已通过。
+当前应用候选为 `7ce033b`。后续文档提交只同步交付记录和 V9 计划状态，不改变本次 HAP 的应用代码来源。公开运行 `51267425861` 通过 171 项 Flutter 测试、25 项打包脚本测试、分析、格式检查和未签名 ARM64 HAP 构建。正式 Provider 默认使用独立 `HongguoSourceAdapter`，源标识为 `hongguo`，兼容 GuoApp 风格的红果剧集 ID 和 Reelo 现有 ID，默认源回归测试已通过。播放器沉浸层的控件淡入、轻微位移和浮层过渡，以及启动品牌渐入已通过质量门。动效时长已集中到共享 motion token。HAP、provenance 和 SHA256SUMS 已下载并核对，签名 dry run 已通过。
 
 ## 已验证
 
@@ -93,7 +93,7 @@ python -B tool/reelo_hap.py --studio 'F:\iSoftware\iProgramSoft\HarmonyOS\DevEco
 
 ## 当前外部状态
 
-- 2026-12-23 复核 GitHub 状态时，公开仓库 `RongleXie/reelo` 仍为 public，远程 `main` 为 `12754c4`，应用候选为 `7ce033b`。`12754c4` 只同步交付文档，公开运行 `51267425861` 已成功完成 171 项 Flutter 测试、25 项打包脚本测试、分析、格式检查和未签名 ARM64 HAP 构建。私有签名仓库的 workflow 仍为 active，最近签名运行 `50000105532` 的 job 没有分配 runner，`runner_id` 为 `0` 且没有执行步骤。当前仍不发送新的 dispatch。
+- 2026-12-23 复核 GitHub 状态时，公开仓库 `RongleXie/reelo` 仍为 public，远程 main 已包含后续候选文档提交，应用候选为 `7ce033b`。公开运行 `51267425861` 已成功完成 171 项 Flutter 测试、25 项打包脚本测试、分析、格式检查和未签名 ARM64 HAP 构建。私有签名仓库的 workflow 仍为 active，最近签名运行 `50000105532` 的 job 没有分配 runner，`runner_id` 为 `0` 且没有执行步骤。当前仍不发送新的 dispatch。
 - 签名仓库运行 `49999395941` 和 `50000105532` 均在 Runner 分配前失败，GitHub 结论指向账户付款或 spending limit 阻塞。两次失败都没有产生签名制品，因此不能将历史签名包当作当前候选交付物。
 - 本轮审查短暂发现无线设备 `192.168.3.33:34457`。设备上存在 `io.github.ronglexie.reelo`，版本 `0.1.1`、versionCode `2`，系统信息显示为 debug/none。启动 `EntryAbility` 返回成功，任务记录显示 Reelo 进入前台并存在对应进程。抓取屏幕快照前无线连接断开，随后 `hdc list targets` 恢复为空。该安装记录尚未与当前候选 `7ce033b` 的签名 HAP 建立制品摘要绑定，因此不能替代当前候选的签名安装证据。设备证据已保存到 `.tmp/device-audit-20261220/package-dump.txt`。
 - 历史运行 `50558772634` 的未签名 HAP 曾因 `no signature file` 被设备拒绝安装。当前运行 `51267425861` 对应候选仍是未签名包，不能安装到设备。
