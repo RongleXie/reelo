@@ -1033,101 +1033,127 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         ),
                       )
                     else ...[
-                      IgnorePointer(
-                        ignoring: !_controlsVisible,
-                        child: ExcludeSemantics(
-                          excluding: !_controlsVisible,
-                          child: AnimatedSlide(
-                            offset: _controlsVisible
-                                ? Offset.zero
-                                : const Offset(0, -0.08),
-                            duration: controlDuration,
-                            curve: Curves.easeOutCubic,
-                            child: AnimatedOpacity(
-                              opacity: _controlsVisible ? 1 : 0,
-                              duration: controlDuration,
-                              curve: Curves.easeOutCubic,
-                              child: Align(
-                                alignment: Alignment.topCenter,
-                                child: DecoratedBox(
-                                  decoration: const BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Colors.black87,
-                                        Colors.transparent,
-                                      ],
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      8,
-                                      4,
-                                      8,
-                                      28,
-                                    ),
-                                    child: header,
-                                  ),
-                                ),
-                              ),
+                      AnimatedSwitcher(
+                        duration: controlDuration,
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              fit: StackFit.passthrough,
+                              children: [
+                                ...previousChildren,
+                                if (currentChild != null) currentChild,
+                              ],
                             ),
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, -0.08),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
                           ),
                         ),
+                        child: _controlsVisible
+                            ? IgnorePointer(
+                                key: const ValueKey('visible-header'),
+                                ignoring: false,
+                                child: Align(
+                                  alignment: Alignment.topCenter,
+                                  child: DecoratedBox(
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.black87,
+                                          Colors.transparent,
+                                        ],
+                                      ),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        4,
+                                        8,
+                                        28,
+                                      ),
+                                      child: header,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey('hidden-header'),
+                              ),
                       ),
-                      IgnorePointer(
-                        ignoring: !_controlsVisible,
-                        child: ExcludeSemantics(
-                          excluding: !_controlsVisible,
-                          child: AnimatedSlide(
-                            offset: _controlsVisible
-                                ? Offset.zero
-                                : const Offset(0, 0.08),
-                            duration: controlDuration,
-                            curve: Curves.easeOutCubic,
-                            child: AnimatedOpacity(
-                              opacity: _controlsVisible ? 1 : 0,
-                              duration: controlDuration,
-                              curve: Curves.easeOutCubic,
-                              child: Align(
-                                alignment: Alignment.bottomCenter,
-                                child: FractionallySizedBox(
-                                  widthFactor: 1,
-                                  child: ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight:
-                                          MediaQuery.sizeOf(context).height *
-                                          0.65,
-                                    ),
-                                    child: DecoratedBox(
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topCenter,
-                                          end: Alignment.bottomCenter,
-                                          colors: [
-                                            Colors.transparent,
-                                            Colors.black54,
-                                            Colors.black87,
-                                          ],
-                                          stops: [0, 0.38, 1],
-                                        ),
+                      AnimatedSwitcher(
+                        duration: controlDuration,
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              fit: StackFit.passthrough,
+                              children: [
+                                ...previousChildren,
+                                if (currentChild != null) currentChild,
+                              ],
+                            ),
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 0.08),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: _controlsVisible
+                            ? IgnorePointer(
+                                key: const ValueKey('visible-controls'),
+                                ignoring: false,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: FractionallySizedBox(
+                                    widthFactor: 1,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxHeight:
+                                            MediaQuery.sizeOf(context).height *
+                                            0.65,
                                       ),
-                                      child: SingleChildScrollView(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          16,
-                                          28,
-                                          16,
-                                          12,
+                                      child: DecoratedBox(
+                                        decoration: const BoxDecoration(
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [
+                                              Colors.transparent,
+                                              Colors.black54,
+                                              Colors.black87,
+                                            ],
+                                            stops: [0, 0.38, 1],
+                                          ),
                                         ),
-                                        child: controls,
+                                        child: SingleChildScrollView(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            28,
+                                            16,
+                                            12,
+                                          ),
+                                          child: controls,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey('hidden-controls'),
                               ),
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ],
