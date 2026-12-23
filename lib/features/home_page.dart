@@ -513,32 +513,30 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           Row(
                             children: [
                               Expanded(
-                                child: television
-                                    ? infoColumn
-                                    : AnimatedSwitcher(
-                                        duration: motion
-                                            ? const Duration(milliseconds: 340)
-                                            : Duration.zero,
-                                        switchInCurve: Curves.easeOutCubic,
-                                        switchOutCurve: Curves.easeInCubic,
-                                        transitionBuilder: (child, animation) {
-                                          final position = Tween<Offset>(
-                                            begin: const Offset(.025, 0),
-                                            end: Offset.zero,
-                                          ).animate(animation);
-                                          return FadeTransition(
-                                            opacity: animation,
-                                            child: SlideTransition(
-                                              position: position,
-                                              child: child,
-                                            ),
-                                          );
-                                        },
-                                        child: KeyedSubtree(
-                                          key: ValueKey(current.id),
-                                          child: infoColumn,
-                                        ),
+                                child: AnimatedSwitcher(
+                                  duration: motion
+                                      ? const Duration(milliseconds: 340)
+                                      : Duration.zero,
+                                  switchInCurve: Curves.easeOutCubic,
+                                  switchOutCurve: Curves.easeInCubic,
+                                  transitionBuilder: (child, animation) {
+                                    final position = Tween<Offset>(
+                                      begin: const Offset(.025, 0),
+                                      end: Offset.zero,
+                                    ).animate(animation);
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: SlideTransition(
+                                        position: position,
+                                        child: child,
                                       ),
+                                    );
+                                  },
+                                  child: KeyedSubtree(
+                                    key: ValueKey(current.id),
+                                    child: infoColumn,
+                                  ),
+                                ),
                               ),
                               if (backdrop == null) ...[
                                 SizedBox(width: wide ? 32 : 12),
