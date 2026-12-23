@@ -79,7 +79,10 @@ CustomTransitionPage<void> _contentPage(GoRouterState state, Widget child) {
     transitionDuration: const Duration(milliseconds: 360),
     reverseTransitionDuration: const Duration(milliseconds: 240),
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      if (MediaQuery.disableAnimationsOf(context)) return child;
+      if (MediaQuery.disableAnimationsOf(context) ||
+          MediaQuery.navigationModeOf(context) == NavigationMode.directional) {
+        return child;
+      }
       final curved = CurvedAnimation(
         parent: animation,
         curve: Curves.easeOutCubic,
