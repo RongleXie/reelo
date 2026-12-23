@@ -91,27 +91,26 @@ class _AppShellState extends ConsumerState<AppShell> {
       child: widget.child,
     );
     final showDock = _destinations.any((item) => item.path == location);
-    final transitionedChild = AnimatedSwitcher(
-      duration: !showDock || MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 280),
-      reverseDuration: !showDock || MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) {
-        final position = Tween<Offset>(
-          begin: const Offset(0, .018),
-          end: Offset.zero,
-        ).animate(animation);
-        return FadeTransition(
-          opacity: animation,
-          child: SlideTransition(position: position, child: child),
-        );
-      },
-      child: KeyedSubtree(key: ValueKey(location), child: child),
-    );
+    final transitionedChild = showDock
+        ? TweenAnimationBuilder<double>(
+            key: ValueKey(location),
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) {
+              return Opacity(
+                opacity: value,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - value) * 10),
+                  child: child,
+                ),
+              );
+            },
+            child: child,
+          )
+        : child;
     final surface = Theme.of(context).scaffoldBackgroundColor;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = location == '/' ? _coverLight : reeloAccent;
