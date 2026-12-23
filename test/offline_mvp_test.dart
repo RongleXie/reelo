@@ -259,9 +259,15 @@ void main() {
     expect(container.read(libraryProvider).favoriteWorkIds, isEmpty);
   });
 
-  test('missing storage plugin retains the in-memory fallback', () async {
+  test('a missing native store rejects both reads and writes', () async {
     const channel = MethodChannel('reelo.storage.missing-plugin-test');
     final store = LocalStateStore(channel: channel);
+    await expectLater(store.read(), throwsA(isA<MissingPluginException>()));
+    await expectLater(store.write({}), throwsA(isA<MissingPluginException>()));
+  });
+
+  test('preview storage round trips a snapshot', () async {
+    final store = PreviewStateStore();
     final snapshot = {
       'schemaVersion': 1,
       'favoriteWorkIds': ['fallback'],
@@ -273,8 +279,7 @@ void main() {
   });
 
   test('an empty native store does not restore the preview fallback', () async {
-    const missingChannel = MethodChannel('reelo.storage.preview-memory-test');
-    await LocalStateStore(channel: missingChannel).write({
+    await PreviewStateStore().write({
       'schemaVersion': 1,
       'favoriteWorkIds': ['preview-only'],
     });

@@ -271,6 +271,57 @@ void main() {
     );
   });
 
+  testWidgets(
+    'follow-only codes copy, preview, merge and disable duplicate imports',
+    (tester) async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      final copies = _captureClipboardWrites();
+      final controller = container.read(libraryProvider.notifier);
+      await controller.toggleFollow('summer-letter', availableEpisodeCount: 3);
+      await _openTransferDialog(tester, container);
+      await tester.tap(find.text('复制本机同步码'));
+      await tester.pumpAndSettle();
+      expect(LibraryTransfer.decode(copies.single).followed, {'summer-letter'});
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      await controller.removeFollowed({'summer-letter'});
+      Future<void> preview(String code) async {
+        await _openTransferDialog(tester, container);
+        await tester.enterText(find.byType(TextField), code);
+        await tester.tap(find.text('预览合并'));
+        await tester.pumpAndSettle();
+      }
+
+      await preview(copies.single);
+      expect(find.textContaining('1 部追剧，'), findsOneWidget);
+      await tester.tap(find.text('合并片库'));
+      await tester.pumpAndSettle();
+      final updated = LibraryTransfer.encode(
+        const LibrarySnapshot(
+          followedWorkIds: {'summer-letter'},
+          followedEpisodeCounts: {'summer-letter': 5},
+        ),
+      );
+      await preview(updated);
+      expect(find.textContaining('更新 1 部追剧集数'), findsOneWidget);
+      await tester.tap(find.text('合并片库'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(libraryProvider).followedEpisodeCounts['summer-letter'],
+        5,
+      );
+      await preview(updated);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '合并片库'))
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
   test('follow updates carry episode counts between devices', () {
     final source = LibrarySnapshot(
       followedWorkIds: {'summer-letter'},

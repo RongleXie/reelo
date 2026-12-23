@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models.dart';
@@ -18,7 +19,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       9007199254740991 ~/ Duration.microsecondsPerMillisecond;
 
   LibraryController({LocalStateStore? store})
-    : _store = store ?? LocalStateStore();
+    : _store = store ?? (kIsWeb ? PreviewStateStore() : LocalStateStore());
 
   final LocalStateStore _store;
   Future<void>? _hydration;
@@ -155,6 +156,26 @@ class LibraryController extends Notifier<LibrarySnapshot> {
     });
   }
 
+  Future<void> markFollowedSeen(String workId, int count) {
+    return _mutate((snapshot) {
+      if (!snapshot.isFollowed(workId) ||
+          (snapshot.followedEpisodeCounts[workId] == count &&
+              snapshot.followedLatestEpisodeCounts[workId] == count)) {
+        return snapshot;
+      }
+      return snapshot.copyWith(
+        followedEpisodeCounts: {
+          ...snapshot.followedEpisodeCounts,
+          workId: count,
+        },
+        followedLatestEpisodeCounts: {
+          ...snapshot.followedLatestEpisodeCounts,
+          workId: count,
+        },
+      );
+    });
+  }
+
   Future<void> recordFollowedEpisodeCounts(Map<String, int> observedCounts) {
     if (observedCounts.isEmpty) return Future.value();
     return _mutate((snapshot) {
@@ -163,8 +184,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
         if (!snapshot.followedWorkIds.contains(entry.key) || entry.value < 0) {
           continue;
         }
-        final previous = latestCounts[entry.key] ?? 0;
-        if (entry.value > previous) latestCounts[entry.key] = entry.value;
+        latestCounts[entry.key] = entry.value;
       }
       if (latestCounts.length == snapshot.followedLatestEpisodeCounts.length &&
           latestCounts.entries.every(
@@ -183,10 +203,13 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       final followed = snapshot.followedWorkIds.difference(workIds);
       if (followed.length == snapshot.followedWorkIds.length) return snapshot;
       final counts = {...snapshot.followedEpisodeCounts}
-        ..removeWhere((workId, _) => workIds.contains(workId));
+        ..removeWhere((id, _) => workIds.contains(id));
+      final latest = {...snapshot.followedLatestEpisodeCounts}
+        ..removeWhere((id, _) => workIds.contains(id));
       return snapshot.copyWith(
         followedWorkIds: followed,
         followedEpisodeCounts: counts,
+        followedLatestEpisodeCounts: latest,
       );
     });
   }

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../data/hongguo_source_adapter.dart';
 import '../domain/models.dart';
 import '../features/pages.dart';
 import '../shared/app_shell.dart';
@@ -43,7 +44,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/detail/:workId',
             builder: (context, state) => DetailPage(
-              workId: state.pathParameters['workId']!,
+              workId: HongguoSourceAdapter.canonicalId(
+                state.pathParameters['workId']!,
+              ),
               preview: state.extra is Work ? state.extra as Work : null,
             ),
           ),
@@ -53,8 +56,12 @@ final routerProvider = Provider<GoRouter>((ref) {
               fromStart: state.uri.queryParameters['start'] == '0',
               fullscreen: state.uri.queryParameters['fullscreen'] == '1',
               locked: state.uri.queryParameters['locked'] == '1',
-              workId: state.pathParameters['workId']!,
-              episodeId: state.pathParameters['episodeId']!,
+              workId: HongguoSourceAdapter.canonicalId(
+                state.pathParameters['workId']!,
+              ),
+              episodeId: HongguoSourceAdapter.canonicalId(
+                state.pathParameters['episodeId']!,
+              ),
             ),
           ),
         ],

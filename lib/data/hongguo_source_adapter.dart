@@ -56,52 +56,36 @@ class HongguoSourceAdapter
 
   @override
   Future<Work?> refreshWork(String workId) =>
-      _repository.refreshWork(_normalizeWorkId(workId));
+      _repository.refreshWork(canonicalId(workId));
 
   @override
   Future<Work?> findWork(String workId) =>
-      _repository.findWork(_normalizeWorkId(workId));
+      _repository.findWork(canonicalId(workId));
 
   @override
   Future<Episode?> findEpisode(String episodeId) =>
-      _repository.findEpisode(_normalizeEpisodeId(episodeId));
+      _repository.findEpisode(canonicalId(episodeId));
 
   @override
   Future<MediaAsset?> findAsset(
     String assetId, {
     CancellationToken? cancellation,
-  }) => _repository.findAsset(
-    _normalizeEpisodeId(assetId),
-    cancellation: cancellation,
-  );
+  }) => _repository.findAsset(canonicalId(assetId), cancellation: cancellation);
 
   @override
   Future<void> prepareAsset(String assetId) =>
-      _repository.prepareAsset(_normalizeEpisodeId(assetId));
+      _repository.prepareAsset(canonicalId(assetId));
 
   @override
   void cancelPreparation({String? keep}) => _repository.cancelPreparation(
-    keep: keep == null ? null : _normalizeEpisodeId(keep),
+    keep: keep == null ? null : canonicalId(keep),
   );
 
-  String _normalizeWorkId(String value) {
+  static String canonicalId(String value) {
     final trimmed = value.trim();
-    if (trimmed.startsWith('hongguo:')) {
-      return 'hg:${trimmed.substring('hongguo:'.length)}';
-    }
-    if (trimmed.startsWith('hg-series-v1:')) {
-      return 'hg:${trimmed.substring('hg-series-v1:'.length)}';
-    }
-    return trimmed;
-  }
-
-  String _normalizeEpisodeId(String value) {
-    final trimmed = value.trim();
-    if (trimmed.startsWith('hongguo:')) {
-      return 'hg:${trimmed.substring('hongguo:'.length)}';
-    }
-    if (trimmed.startsWith('hg-series-v1:')) {
-      return 'hg:${trimmed.substring('hg-series-v1:'.length)}';
+    for (final prefix in const ['hongguo:', 'hg-series-v1:']) {
+      if (trimmed.startsWith(prefix))
+        return 'hg:${trimmed.substring(prefix.length)}';
     }
     return trimmed;
   }

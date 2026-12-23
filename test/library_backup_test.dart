@@ -19,6 +19,40 @@ class _BackupStore extends LocalStateStore {
 }
 
 void main() {
+  test(
+    'bulk unfollow can be backed up, restored and restarted immediately',
+    () async {
+      final store = _BackupStore();
+      ProviderContainer start() {
+        final container = ProviderContainer(
+          overrides: [
+            libraryProvider.overrideWith(() => LibraryController(store: store)),
+          ],
+        );
+        addTearDown(container.dispose);
+        return container;
+      }
+
+      final library = start().read(libraryProvider.notifier);
+      await library.toggleFollow('summer-letter', availableEpisodeCount: 3);
+      await library.toggleFollow('rain-echo', availableEpisodeCount: 4);
+      await library.recordFollowedEpisodeCounts({
+        'summer-letter': 5,
+        'rain-echo': 2,
+      });
+      await library.removeFollowed({'summer-letter'});
+      final code = LibraryBackup.encode(await library.savedSnapshot());
+      await library.replaceBackup(LibraryBackup.decode(code).snapshot);
+      final restored = await start()
+          .read(libraryProvider.notifier)
+          .savedSnapshot();
+      expect(restored.followedWorkIds, {'rain-echo'});
+      expect(restored.followedEpisodeCounts, {'rain-echo': 4});
+      expect(restored.followedLatestEpisodeCounts, {'rain-echo': 2});
+      await library.markFollowedSeen('summer-letter', 5);
+      expect((await library.savedSnapshot()).followedWorkIds, {'rain-echo'});
+    },
+  );
   test('complete backup round trips library state without media paths', () {
     final snapshot = LibrarySnapshot(
       favoriteWorkIds: {'summer-letter'},

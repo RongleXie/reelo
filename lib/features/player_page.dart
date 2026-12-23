@@ -49,6 +49,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void>? _restoringSpeed;
   Future<void>? _speedChange;
   bool _controlsVisible = true;
+  final _backFocus = FocusNode(debugLabel: '返回');
+  final _favoriteFocus = FocusNode(debugLabel: '收藏');
+  final _variantsFocus = FocusNode(debugLabel: '线路');
+  final _lockFocus = FocusNode(debugLabel: '锁定');
+  final _rewindFocus = FocusNode(debugLabel: '回退');
+  final _previousFocus = FocusNode(debugLabel: '上一集');
+  final _nextFocus = FocusNode(debugLabel: '下一集');
   final _unlockFocus = FocusNode(debugLabel: '解除锁定');
   final _playbackFocus = FocusNode(debugLabel: '播放控制');
   final _settingsFocus = FocusNode(debugLabel: '播放设置');
@@ -393,6 +400,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   void dispose() {
+    _backFocus.dispose();
+    _favoriteFocus.dispose();
+    _variantsFocus.dispose();
+    _lockFocus.dispose();
+    _rewindFocus.dispose();
+    _previousFocus.dispose();
+    _nextFocus.dispose();
     _unlockFocus.dispose();
     _playbackFocus.dispose();
     _settingsFocus.dispose();
@@ -492,6 +506,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
+          focusNode: _backFocus,
           tooltip: _fullscreen ? '退出全屏' : '返回详情',
           onPressed: _back,
           icon: Icon(
@@ -509,6 +524,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           ),
         ),
         IconButton(
+          focusNode: _favoriteFocus,
           tooltip: favorite ? '取消收藏' : '收藏',
           onPressed: () => _toggleFavorite(work.id),
           icon: Icon(
@@ -524,12 +540,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
         if (_asset?.hasVariants == true)
           IconButton(
+            focusNode: _variantsFocus,
             tooltip: '线路与画质',
             onPressed: _showMediaVariants,
             icon: const Icon(Icons.high_quality_outlined),
           ),
         if (_fullscreen)
           IconButton(
+            focusNode: _lockFocus,
             tooltip: '锁定屏幕',
             onPressed: () {
               unawaited(_setBoost(false));
@@ -580,11 +598,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             IconButton(
+              focusNode: _rewindFocus,
               tooltip: '回退 15 秒',
               onPressed: hasDuration ? () => _jump(-15) : null,
               icon: const Icon(Icons.replay_rounded),
             ),
             IconButton(
+              focusNode: _previousFocus,
               tooltip: '上一集',
               onPressed: first ? null : () => _switchEpisode(-1),
               icon: const Icon(Icons.skip_previous_rounded),
@@ -605,6 +625,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               ),
             ),
             IconButton(
+              focusNode: _nextFocus,
               tooltip: '下一集',
               onPressed: last ? null : () => _switchEpisode(1),
               icon: const Icon(Icons.skip_next_rounded),
@@ -929,6 +950,45 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   double _doubleTapX = 0;
   double _videoWidth = 1;
 
+  void _moveFocus(TraversalDirection direction) {
+    final header = [
+      _backFocus,
+      _favoriteFocus,
+      _settingsFocus,
+      if (_asset?.hasVariants == true) _variantsFocus,
+      _lockFocus,
+    ];
+    final playback = [
+      if (_event!.duration > Duration.zero) _rewindFocus,
+      if (_episode != _work!.episodes.first) _previousFocus,
+      _playbackFocus,
+      if (_episode != _work!.episodes.last) _nextFocus,
+      _episodesFocus,
+    ];
+    final inHeader = header.any((node) => node.hasFocus);
+    if (direction == TraversalDirection.up) {
+      if (!inHeader)
+        (_seekFocus.hasFocus ? _playbackFocus : _settingsFocus).requestFocus();
+      return;
+    }
+    if (direction == TraversalDirection.down) {
+      if (inHeader) {
+        _playbackFocus.requestFocus();
+      } else if (_event!.duration > Duration.zero) {
+        _seekFocus.requestFocus();
+      }
+      return;
+    }
+    final row = inHeader ? header : playback;
+    final index = row.indexWhere((node) => node.hasFocus);
+    final next = index + (direction == TraversalDirection.left ? -1 : 1);
+    if (index < 0) {
+      _playbackFocus.requestFocus();
+    } else if (next >= 0 && next < row.length) {
+      row[next].requestFocus();
+    }
+  }
+
   Widget _immersiveView(Widget video, Widget header, Widget controls) {
     final television = ref.watch(televisionProvider);
     final reducedMotion = television || MediaQuery.disableAnimationsOf(context);
@@ -986,17 +1046,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 _ => null,
               };
               if (direction != null) {
-                final current = FocusManager.instance.primaryFocus;
-                final target = switch (direction) {
-                  TraversalDirection.up when _seekFocus.hasFocus =>
-                    _playbackFocus,
-                  TraversalDirection.up => _settingsFocus,
-                  TraversalDirection.down => _seekFocus,
-                  TraversalDirection.left => _episodesFocus,
-                  TraversalDirection.right => _episodesFocus,
-                };
-                assert(current != null);
-                target.requestFocus();
+                if (_seekFocus.hasFocus &&
+                    (direction == TraversalDirection.left ||
+                        direction == TraversalDirection.right)) {
+                  return KeyEventResult.ignored;
+                }
+                _moveFocus(direction);
                 _scheduleHide();
                 return KeyEventResult.handled;
               }

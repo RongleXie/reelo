@@ -168,9 +168,19 @@ class LibrarySnapshot {
   /// Episode count last seen by the user when opening a followed drama.
   final Map<String, int> followedEpisodeCounts;
 
-  /// Highest public episode count observed by an explicit update check.
+  /// Latest observed public count. Episodes can become unavailable.
   final Map<String, int> followedLatestEpisodeCounts;
   final Map<String, WatchProgress> progressByWorkId;
+
+  bool get hasTransferData =>
+      favoriteWorkIds.isNotEmpty ||
+      followedWorkIds.isNotEmpty ||
+      progressByWorkId.isNotEmpty;
+
+  bool hasFollowUpdate(String id) {
+    final seen = followedEpisodeCounts[id];
+    return seen != null && (followedLatestEpisodeCounts[id] ?? 0) > seen;
+  }
 
   bool isFavorite(String workId) => favoriteWorkIds.contains(workId);
 

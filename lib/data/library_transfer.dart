@@ -177,8 +177,10 @@ class LibraryTransfer {
       }
     }
     final mergedCounts = {...local.followedEpisodeCounts};
+    final latest = {...local.followedLatestEpisodeCounts};
     for (final entry in followedEpisodeCounts.entries) {
-      final current = mergedCounts[entry.key] ?? 0;
+      final current = mergedCounts[entry.key] ?? -1;
+      latest.putIfAbsent(entry.key, () => entry.value);
       if (entry.value > current) mergedCounts[entry.key] = entry.value;
     }
     final sameCounts =
@@ -196,6 +198,7 @@ class LibraryTransfer {
       favoriteWorkIds: local.favoriteWorkIds.union(favorites),
       followedWorkIds: local.followedWorkIds.union(followed),
       followedEpisodeCounts: mergedCounts,
+      followedLatestEpisodeCounts: latest,
       progressByWorkId: merged,
     );
   }

@@ -117,7 +117,12 @@ class HongguoCatalogRepository
     _totalPages = total;
     final matches = <String, Work>{};
     final now = _now();
-    for (final page in _cache.values) {
+    for (final entry in _cache.entries) {
+      // Unfiltered pages warmed by an earlier query are outside this cursor.
+      if (entry.key.startsWith(':') &&
+          int.parse(entry.key.substring(1)) > cursor)
+        continue;
+      final page = entry.value;
       if (!page.expires.isAfter(now)) continue;
       for (final work in page.works) {
         if (work.title.toLowerCase().contains(_query) ||
@@ -292,9 +297,8 @@ class HongguoCatalogRepository
           : now.millisecondsSinceEpoch / 1000;
       final remaining = expiry - serverSeconds - 5;
       if (remaining <= 0) throw StateError('红果地址已过期，请重试');
-      sourceExpiresAt = DateTime.fromMillisecondsSinceEpoch(
-        ((expiry - serverSeconds) * 1000).round(),
-        isUtc: true,
+      sourceExpiresAt = now.add(
+        Duration(milliseconds: ((expiry - serverSeconds) * 1000).round()),
       );
       preparation?.validUntil = now.add(
         Duration(seconds: remaining.floor().clamp(0, 180)),

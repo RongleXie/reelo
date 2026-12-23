@@ -483,7 +483,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                         ),
                       ),
                       child: Column(
-                        key: ValueKey('$_query|$_genre|$_mood|${works.length}'),
+                        key: ValueKey((_query, _genre, _mood)),
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _SectionHeading(
@@ -740,31 +740,40 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
+  bool _checkingUpdates = false;
+
   Future<void> _checkFollowedUpdates() async {
     final followed = ref.read(libraryProvider).followedWorkIds;
-    if (followed.isEmpty) return;
+    if (_checkingUpdates || followed.isEmpty) return;
+    setState(() => _checkingUpdates = true);
     final repository = ref.read(catalogRepositoryProvider);
     final counts = <String, int>{};
-    for (final workId in followed) {
-      try {
-        final work = await repository.findWork(workId);
-        if (work != null) counts[workId] = work.episodes.length;
-      } catch (_) {
-        // A failed source lookup does not erase the last observed update state.
-      }
-    }
-    if (!mounted || counts.isEmpty) return;
     try {
+      for (final workId in followed) {
+        if (!mounted) return;
+        try {
+          final work = await repository.refreshWork(workId);
+          if (work != null) counts[workId] = work.episodes.length;
+        } catch (_) {
+          // Keep the last observation for this work and report partial failure.
+        }
+      }
+      if (!mounted) return;
       await ref
           .read(libraryProvider.notifier)
           .recordFollowedEpisodeCounts(counts);
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('已检查 ${counts.length} 部追剧')));
-      }
+      if (!mounted) return;
+      final failed = followed.length - counts.length;
+      final message = counts.isEmpty
+          ? '追剧检查失败，请稍后重试'
+          : '已检查 ${counts.length} 部追剧${failed == 0 ? '' : '，$failed 部检查失败'}';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (mounted) _showStorageFailure(context);
+    } finally {
+      if (mounted) setState(() => _checkingUpdates = false);
     }
   }
 
@@ -854,8 +863,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     ),
                   if (!_editing && _selected == 2)
                     TextButton(
-                      onPressed: _checkFollowedUpdates,
-                      child: const Text('检查更新'),
+                      onPressed: _checkingUpdates
+                          ? null
+                          : _checkFollowedUpdates,
+                      child: Text(_checkingUpdates ? '检查中…' : '检查更新'),
                     ),
                   TextButton(
                     onPressed: () => setState(() {
@@ -1754,8 +1765,36 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     }
   }
 
-  void _load() =>
-      _work = ref.read(catalogRepositoryProvider).findWork(widget.workId);
+  void _load({bool refresh = false}) {
+    final catalog = ref.read(catalogRepositoryProvider);
+    final request = refresh
+        ? catalog.refreshWork(widget.workId)
+        : catalog.findWork(widget.workId);
+    _work = request;
+    unawaited(_markSeen(request));
+  }
+
+  Future<void> _markSeen(Future<Work?> request) async {
+    final Work? work;
+    try {
+      work = await request;
+    } catch (_) {
+      // The FutureBuilder displays the source error.
+      return;
+    }
+    if (work == null || !mounted || !identical(request, _work)) return;
+    final library = ref.read(libraryProvider.notifier);
+    try {
+      await library.ensureReady();
+      if (!mounted ||
+          !identical(request, _work) ||
+          !ref.read(libraryProvider).isFollowed(work.id))
+        return;
+      await library.markFollowedSeen(work.id, work.episodes.length);
+    } catch (_) {
+      if (mounted && identical(request, _work)) _showStorageFailure(context);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1809,29 +1848,6 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final detailMotion =
             !MediaQuery.disableAnimationsOf(context) &&
             MediaQuery.navigationModeOf(context) != NavigationMode.directional;
-        if (library.isFollowed(work.id) &&
-            library.followedEpisodeCounts[work.id] != work.episodes.length) {
-          final messenger = ScaffoldMessenger.of(context);
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            unawaited(
-              ref
-                  .read(libraryProvider.notifier)
-                  .setFollowed(
-                    work.id,
-                    true,
-                    availableEpisodeCount: work.episodes.length,
-                  )
-                  .catchError((Object _) {
-                    if (messenger.mounted) {
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('本地数据保存失败，请检查设备存储后重试。')),
-                      );
-                    }
-                  }),
-            );
-          });
-        }
         final saved = library.progressByWorkId[work.id];
         final missing =
             saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
@@ -1854,11 +1870,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               const SizedBox(height: 12),
               Text(missing ? '原剧集已不可用，已保留观看记录。请刷新或重新选集。' : '当前暂无公开剧集。'),
               TextButton.icon(
-                onPressed: () => setState(() {
-                  _work = ref
-                      .read(catalogRepositoryProvider)
-                      .refreshWork(work.id);
-                }),
+                onPressed: () => setState(() => _load(refresh: true)),
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text('刷新选集'),
               ),

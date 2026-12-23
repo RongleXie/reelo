@@ -1815,6 +1815,8 @@ void main() {
         if (call.method == 'seek') {
           if (call.arguments['positionMs'] == 10000) await first.future;
           if (call.arguments['positionMs'] == 20000) await second.future;
+          if (call.arguments['positionMs'] == 0) return null;
+          return (call.arguments['positionMs'] as int) + 125;
         }
         return null;
       });
@@ -1836,7 +1838,9 @@ void main() {
       await session.seek(const Duration(seconds: 15));
       first.complete();
       await earlier;
-      expect(session.position.inSeconds, 15);
+      expect(session.position.inMilliseconds, 15125);
+      await expectLater(session.seek(Duration.zero), throwsStateError);
+      expect(session.position.inMilliseconds, 15125);
       final later = session.seek(const Duration(seconds: 20));
       sink.success({
         'status': 'playing',

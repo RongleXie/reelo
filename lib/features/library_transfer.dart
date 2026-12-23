@@ -146,10 +146,10 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
     try {
       final library = await ref.read(libraryProvider.notifier).savedSnapshot();
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
-      if (library.favoriteWorkIds.isEmpty && library.progressByWorkId.isEmpty) {
+      if (!library.hasTransferData) {
         setState(() {
           _clipboardBusy = false;
-          _message = '暂无已保存的收藏和观看进度';
+          _message = '暂无已保存的收藏、追剧和观看进度';
         });
         return;
       }
@@ -262,16 +262,21 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
   Widget build(BuildContext context) {
     final local = ref.watch(libraryProvider);
     final preview = _preview;
+    final merged = preview?.mergeInto(local) ?? local;
     final favorites =
-        preview?.favorites.difference(local.favoriteWorkIds).length ?? 0;
-    final changed =
-        preview?.progress.values.where((item) {
-          final current = local.progressByWorkId[item.workId];
-          return current == null || item.updatedAt.isAfter(current.updatedAt);
-        }).length ??
-        0;
-    final empty =
-        local.favoriteWorkIds.isEmpty && local.progressByWorkId.isEmpty;
+        merged.favoriteWorkIds.length - local.favoriteWorkIds.length;
+    final followed =
+        merged.followedWorkIds.length - local.followedWorkIds.length;
+    final counts = merged.followedEpisodeCounts.entries
+        .where(
+          (entry) =>
+              local.followedWorkIds.contains(entry.key) &&
+              local.followedEpisodeCounts[entry.key] != entry.value,
+        )
+        .length;
+    final changed = merged.progressByWorkId.entries
+        .where((entry) => entry.value != local.progressByWorkId[entry.key])
+        .length;
     return AlertDialog(
       scrollable: true,
       title: Text(preview == null ? '手动同步片库' : '确认合并'),
@@ -283,11 +288,13 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
           children: [
             if (preview == null) ...[
               Text(
-                '本机有 ${local.favoriteWorkIds.length} 部收藏、${local.progressByWorkId.length} 条观看进度。',
+                '本机有 ${local.favoriteWorkIds.length} 部收藏、${local.followedWorkIds.length} 部追剧、${local.progressByWorkId.length} 条观看进度。',
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: empty || _clipboardBusy ? null : _copy,
+                onPressed: !local.hasTransferData || _clipboardBusy
+                    ? null
+                    : _copy,
                 icon: const Icon(Icons.copy_rounded),
                 label: Text(_clipboardBusy ? '处理中' : '复制本机同步码'),
               ),
@@ -324,9 +331,11 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
             ] else if (_saving) ...[
               const Text('正在合并片库，关闭窗口后会继续保存。'),
             ] else ...[
-              Text('新增 $favorites 部收藏，更新 $changed 条观看进度。'),
+              Text(
+                '新增 $favorites 部收藏、$followed 部追剧，更新 $counts 部追剧集数、$changed 条观看进度。',
+              ),
               const SizedBox(height: 12),
-              const Text('保留两台设备上的所有收藏，同一部剧采用较新的观看进度。本机设置和搜索记录会保留。'),
+              const Text('保留两台设备上的所有收藏和追剧，同一部剧采用较新的观看进度。本机设置和搜索记录会保留。'),
             ],
             if (_message != null)
               Padding(
@@ -348,7 +357,7 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
           )
         else
           FilledButton(
-            onPressed: _saving || favorites + changed == 0
+            onPressed: _saving || identical(merged, local)
                 ? null
                 : () => _merge(preview),
             child: Text(_saving ? '保存中' : '合并片库'),

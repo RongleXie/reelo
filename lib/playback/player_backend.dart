@@ -174,6 +174,8 @@ class OhosPlayerSession implements PlayerSession {
   Duration _position = Duration.zero;
   PlayerStatus _status = PlayerStatus.preparing;
   int _positionRevision = 0;
+  bool _hasFrame = false;
+  bool get hasFrame => _hasFrame;
   bool _disposed = false;
 
   @override
@@ -217,13 +219,16 @@ class OhosPlayerSession implements PlayerSession {
         ? (requestedMs < 0 ? 0 : requestedMs)
         : requestedMs.clamp(0, maxMs).toInt();
     final revision = ++_positionRevision;
-    await _channel.invokeMethod<void>('seek', {
+    final actual = await _channel.invokeMethod<num>('seek', {
       'playerId': playerId,
       'positionMs': safeMs,
     });
     // A newer seek or a native time update takes precedence over this reply.
     if (_disposed || revision != _positionRevision) return;
-    _position = Duration(milliseconds: safeMs);
+    if (actual == null || !actual.isFinite || actual < 0) {
+      throw StateError('Missing native seek confirmation');
+    }
+    _position = Duration(milliseconds: actual.toInt());
     _emit(_status);
   }
 
@@ -244,6 +249,7 @@ class OhosPlayerSession implements PlayerSession {
 
   void _onNativeEvent(dynamic value) {
     if (_disposed || value is! Map) return;
+    if (value['hasFrame'] == true) _hasFrame = true;
     final rawStatus = value['status'];
     if (rawStatus is String) {
       for (final status in PlayerStatus.values) {

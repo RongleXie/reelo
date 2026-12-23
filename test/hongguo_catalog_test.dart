@@ -121,6 +121,18 @@ void main() {
   );
 
   test(
+    'a new query only includes public pages inside its own cursor',
+    () async {
+      await catalog.search('短剧');
+      await catalog.searchMore('短剧');
+      expect(await catalog.search('短剧5'), isEmpty);
+      expect(catalog.searchScopeNotice, contains('2 / 5'));
+      expect((await catalog.searchMore('短剧5')).single.title, '短剧5');
+      expect(calls, hasLength(5));
+    },
+  );
+
+  test(
     'a genre deep link shares the first request and uses the resolved slug',
     () async {
       final works = catalog.byGenre('爱情');
@@ -305,7 +317,9 @@ void main() {
     expect(asset.variants.first.id, 'main');
     expect(asset.variants.last.id, '720p');
     expect(asset.variants.last.quality, 720);
-    expect(asset.variants.last.validUntil, isNotNull);
+    for (final variant in asset.variants) {
+      expect(variant.validUntil, clock.add(const Duration(seconds: 1000)));
+    }
     expect(
       asset.withVariant(asset.variants.last).path,
       endsWith('/backup.mp4'),

@@ -14,7 +14,7 @@ final reeloTheme = ThemeData(
   scaffoldBackgroundColor: reeloBackground,
   colorScheme: const ColorScheme.dark(
     primary: reeloAccent,
-    onPrimary: Colors.white,
+    onPrimary: reeloBackground,
     surface: reeloSurface,
     onSurface: reeloInk,
     onSurfaceVariant: reeloMuted,

@@ -258,7 +258,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
       _request++;
       setState(() => _opening = false);
     }
-    context.push('/detail/${work.id}');
+    context.push('/detail/${work.id}', extra: work);
   }
 
   Future<void> _play() async {
@@ -709,9 +709,7 @@ class _FeaturedCopy extends StatelessWidget {
 }
 
 String _featuredEpisodeLabel(Work work) {
-  final total = work.totalEpisodeCount ?? work.episodeCount;
-  if (work.isRemote && work.episodes.length < total) {
-    return '公开 ${work.episodes.length} / 共 $total 集';
-  }
-  return '全 $total 集';
+  // Catalog samples may list fewer videos than the detail response.
+  if (work.isRemote && work.totalEpisodeCount == null) return '查看选集';
+  return _workEpisodeLabel(work);
 }

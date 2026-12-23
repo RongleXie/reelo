@@ -22,6 +22,10 @@ void main() {
     final repository = _FakeHongguoRepository();
     final adapter = HongguoSourceAdapter(repository: repository);
 
+    expect(
+      HongguoSourceAdapter.canonicalId('hg-series-v1:123456:v1_abcdefgh'),
+      'hg:123456:v1_abcdefgh',
+    );
     expect(await adapter.findWork('hongguo:123456'), isNull);
     expect(repository.lastWorkId, 'hg:123456');
     expect(await adapter.findEpisode('hongguo:123456:v1_abcdefgh'), isNull);

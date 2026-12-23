@@ -222,6 +222,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.sessions.single.currentEvent.status, PlayerStatus.playing);
     await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.arrowRight);
     await press(tester, LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.text('选集'), findsWidgets);
@@ -268,6 +269,7 @@ void main() {
         .go('/play/summer-letter/summer-letter-01?fullscreen=1');
     await tester.pumpAndSettle();
     await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.arrowRight);
     await press(tester, LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.text('选集'), findsWidgets);
@@ -282,6 +284,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.sessions.last.currentEvent.status, PlayerStatus.paused);
   });
+  testWidgets(
+    'TV traverses both rows, skips disabled actions and reaches lock',
+    (tester) async {
+      await launch(tester, Future.value('tv'));
+      container
+          .read(routerProvider)
+          .go('/play/summer-letter/summer-letter-02?fullscreen=1');
+      await tester.pumpAndSettle();
+      Future<void> move(LogicalKeyboardKey key, String label) async {
+        await press(tester, key);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, label);
+      }
+
+      await move(LogicalKeyboardKey.arrowLeft, '上一集');
+      await move(LogicalKeyboardKey.arrowLeft, '回退');
+      await move(LogicalKeyboardKey.arrowUp, '播放设置');
+      await move(LogicalKeyboardKey.arrowLeft, '收藏');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(
+        container.read(libraryProvider).isFavorite('summer-letter'),
+        isTrue,
+      );
+      await move(LogicalKeyboardKey.arrowLeft, '返回');
+      await move(LogicalKeyboardKey.arrowDown, '播放控制');
+      await move(LogicalKeyboardKey.arrowRight, '下一集');
+      await move(LogicalKeyboardKey.arrowUp, '播放设置');
+      await move(LogicalKeyboardKey.arrowRight, '锁定');
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.byTooltip('解除锁定'), findsOneWidget);
+    },
+  );
+
   testWidgets('TV seeks from the slider and returns to playback control', (
     tester,
   ) async {
