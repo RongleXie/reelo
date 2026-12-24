@@ -268,29 +268,15 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
           const SizedBox(height: 18),
           DecoratedBox(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Theme.of(context).colorScheme.surface,
-                  Theme.of(
-                    context,
-                  ).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
-                ],
-              ),
+              color: Theme.of(
+                context,
+              ).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: Theme.of(
                   context,
-                ).colorScheme.outlineVariant.withValues(alpha: .82),
+                ).colorScheme.outlineVariant.withValues(alpha: .55),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .12),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                ),
-              ],
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -307,7 +293,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                     padding: const EdgeInsets.all(10),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: reeloAccent.withValues(alpha: .14),
+                        color: reeloAccent.withValues(alpha: .10),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Icon(
