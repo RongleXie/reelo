@@ -343,6 +343,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final backdrop = wide
                 ? current.wideAsset ?? current.featureAsset
                 : null;
+            final ambient = !wide
+                ? current.featureAsset ?? current.posterAsset
+                : null;
             final info = _FeaturedCopy(
               work: current,
               tint: tint,
@@ -445,36 +448,72 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                   alignment: Alignment.centerLeft,
                   children: [
                     Positioned.fill(
-                      child: ColoredBox(
-                        color: panel,
-                        child: backdrop == null
-                            ? DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: const Alignment(.86, -.55),
-                                    radius: 1.28,
-                                    colors: [
-                                      Color.lerp(panel, tint, .50)!,
-                                      panel,
-                                    ],
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (ambient != null)
+                            AnimatedSwitcher(
+                              duration: motion
+                                  ? ReeloMotion.standard
+                                  : Duration.zero,
+                              layoutBuilder: (child, _) =>
+                                  child ?? const SizedBox.shrink(),
+                              child: Opacity(
+                                key: ValueKey('${current.id}-ambient'),
+                                opacity: .34,
+                                child: ImageFiltered(
+                                  imageFilter: ui.ImageFilter.blur(
+                                    sigmaX: 24,
+                                    sigmaY: 24,
+                                    tileMode: ui.TileMode.clamp,
                                   ),
-                                ),
-                              )
-                            : AnimatedSwitcher(
-                                duration: motion
-                                    ? ReeloMotion.standard
-                                    : Duration.zero,
-                                layoutBuilder: (child, _) =>
-                                    child ?? const SizedBox.shrink(),
-                                child: KeyedSubtree(
-                                  key: ValueKey(current.id),
                                   child: _WorkImage(
                                     work: current,
-                                    asset: backdrop,
-                                    alignment: const Alignment(.5, -.6),
+                                    asset: ambient,
+                                    alignment: Alignment.center,
                                   ),
                                 ),
                               ),
+                            ),
+                          ColoredBox(
+                            color: panel.withValues(
+                              alpha: ambient == null ? 1 : .72,
+                            ),
+                          ),
+                          if (backdrop == null)
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: RadialGradient(
+                                  center: const Alignment(.86, -.55),
+                                  radius: 1.28,
+                                  colors: [
+                                    Color.lerp(
+                                      panel,
+                                      tint,
+                                      .50,
+                                    )!.withValues(alpha: .72),
+                                    panel.withValues(alpha: .94),
+                                  ],
+                                ),
+                              ),
+                            )
+                          else
+                            AnimatedSwitcher(
+                              duration: motion
+                                  ? ReeloMotion.standard
+                                  : Duration.zero,
+                              layoutBuilder: (child, _) =>
+                                  child ?? const SizedBox.shrink(),
+                              child: KeyedSubtree(
+                                key: ValueKey(current.id),
+                                child: _WorkImage(
+                                  work: current,
+                                  asset: backdrop,
+                                  alignment: const Alignment(.5, -.6),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     if (backdrop != null)
