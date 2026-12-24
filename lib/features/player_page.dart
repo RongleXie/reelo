@@ -1761,6 +1761,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         context: context,
         barrierDismissible: true,
         barrierLabel: '关闭',
+        barrierColor: Colors.black.withValues(alpha: .58),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           if (ref.read(televisionProvider) ||
               MediaQuery.disableAnimationsOf(context)) {
@@ -1793,12 +1794,18 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           }
           final size = MediaQuery.sizeOf(context);
           final side = size.width > size.height;
+          final radius = side
+              ? const BorderRadius.only(
+                  topLeft: Radius.circular(24),
+                  bottomLeft: Radius.circular(24),
+                )
+              : const BorderRadius.vertical(top: Radius.circular(24));
           return SafeArea(
             child: Align(
               alignment: side ? Alignment.centerRight : Alignment.bottomCenter,
               child: Material(
                 color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: radius,
                 clipBehavior: Clip.antiAlias,
                 child: Container(
                   width: side ? 360 : 540,
@@ -1811,6 +1818,21 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (!side)
+                          Center(
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              margin: const EdgeInsets.only(bottom: 6),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant
+                                    .withValues(alpha: .45),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                          ),
                         Align(
                           alignment: Alignment.centerRight,
                           child: IconButton(
