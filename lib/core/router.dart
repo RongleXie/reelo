@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -6,6 +7,7 @@ import '../domain/models.dart';
 import '../features/pages.dart';
 import '../shared/app_shell.dart';
 import 'providers.dart';
+import 'motion.dart';
 
 final televisionProvider = Provider<bool>((ref) {
   const override = String.fromEnvironment('REELO_DEVICE');
@@ -53,11 +55,35 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/detail/:workId',
-            builder: (context, state) => DetailPage(
-              workId: HongguoSourceAdapter.canonicalId(
-                state.pathParameters['workId']!,
+            pageBuilder: (context, state) => CustomTransitionPage<void>(
+              key: state.pageKey,
+              transitionDuration: ReeloMotion.page,
+              reverseTransitionDuration: ReeloMotion.standard,
+              child: DetailPage(
+                workId: HongguoSourceAdapter.canonicalId(
+                  state.pathParameters['workId']!,
+                ),
+                preview: state.extra is Work ? state.extra as Work : null,
               ),
-              preview: state.extra is Work ? state.extra as Work : null,
+              transitionsBuilder:
+                  (context, animation, secondaryAnimation, child) {
+                    if (MediaQuery.disableAnimationsOf(context)) return child;
+                    final curve = CurvedAnimation(
+                      parent: animation,
+                      curve: ReeloMotion.enter,
+                      reverseCurve: ReeloMotion.exit,
+                    );
+                    return FadeTransition(
+                      opacity: curve,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, .018),
+                          end: Offset.zero,
+                        ).animate(curve),
+                        child: child,
+                      ),
+                    );
+                  },
             ),
           ),
           GoRoute(

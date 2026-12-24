@@ -473,6 +473,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                           : Duration.zero,
                       switchInCurve: ReeloMotion.enter,
                       switchOutCurve: ReeloMotion.exit,
+                      layoutBuilder: (child, _) =>
+                          child ?? const SizedBox.shrink(),
                       transitionBuilder: (child, animation) => FadeTransition(
                         opacity: animation,
                         child: SlideTransition(
@@ -884,6 +886,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
             duration: reducedMotion ? Duration.zero : ReeloMotion.standard,
             switchInCurve: ReeloMotion.enter,
             switchOutCurve: ReeloMotion.exit,
+            layoutBuilder: (child, _) => child ?? const SizedBox.shrink(),
             transitionBuilder: (child, animation) => FadeTransition(
               opacity: animation,
               child: SlideTransition(
@@ -1848,9 +1851,6 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           );
         }
         final library = ref.watch(libraryProvider);
-        final detailMotion =
-            !MediaQuery.disableAnimationsOf(context) &&
-            MediaQuery.navigationModeOf(context) != NavigationMode.directional;
         final saved = library.progressByWorkId[work.id];
         final missing =
             saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
@@ -1913,95 +1913,79 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           selectedId: library.progressByWorkId[work.id]?.episodeId,
         );
         return ReeloPage(
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: detailMotion ? ReeloMotion.standard : Duration.zero,
-            curve: ReeloMotion.enter,
-            builder: (context, value, child) {
-              return Opacity(
-                opacity: value,
-                child: Transform.translate(
-                  offset: Offset(0, (1 - value) * 8),
-                  child: child,
-                ),
-              );
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const _PageBack(),
-                    const Spacer(),
-                    if (work.isRemote)
-                      IconButton(
-                        tooltip: '复制作品链接',
-                        icon: const Icon(Icons.ios_share_rounded),
-                        onPressed: () async {
-                          final link = Uri.https(
-                            'hongguoduanju.com',
-                            '/detail',
-                            {'series_id': work.id.substring(3)},
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _PageBack(),
+                  const Spacer(),
+                  if (work.isRemote)
+                    IconButton(
+                      tooltip: '复制作品链接',
+                      icon: const Icon(Icons.ios_share_rounded),
+                      onPressed: () async {
+                        final link = Uri.https('hongguoduanju.com', '/detail', {
+                          'series_id': work.id.substring(3),
+                        });
+                        try {
+                          await Clipboard.setData(
+                            ClipboardData(text: link.toString()),
                           );
-                          try {
-                            await Clipboard.setData(
-                              ClipboardData(text: link.toString()),
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('作品链接已复制')),
                             );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('作品链接已复制')),
-                              );
-                            }
-                          } on PlatformException {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('暂时无法复制链接')),
-                              );
-                            }
                           }
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (constraints.maxWidth > 760) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 5, child: info),
-                          const SizedBox(width: 40),
-                          Expanded(flex: 4, child: selection),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [info, const SizedBox(height: 30), selection],
-                    );
-                  },
-                ),
-                FutureBuilder<List<Work>>(
-                  future: _related ??= _recommendations(work),
-                  builder: (context, snapshot) {
-                    final related = snapshot.data;
-                    if (related == null || related.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    return Column(
+                        } on PlatformException {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('暂时无法复制链接')),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth > 760) {
+                    return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const SizedBox(height: 28),
-                        const _SectionHeading(title: '同题材好剧'),
-                        const SizedBox(height: 12),
-                        _WorkRow(works: related),
+                        Expanded(flex: 5, child: info),
+                        const SizedBox(width: 40),
+                        Expanded(flex: 4, child: selection),
                       ],
                     );
-                  },
-                ),
-              ],
-            ),
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [info, const SizedBox(height: 30), selection],
+                  );
+                },
+              ),
+              FutureBuilder<List<Work>>(
+                future: _related ??= _recommendations(work),
+                builder: (context, snapshot) {
+                  final related = snapshot.data;
+                  if (related == null || related.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 28),
+                      const _SectionHeading(title: '同题材好剧'),
+                      const SizedBox(height: 12),
+                      _WorkRow(works: related),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
@@ -2647,7 +2631,8 @@ class _WorkGrid extends ConsumerWidget {
                 (constraints.maxWidth - (count - 1) * 12) / count * 1.5 +
                 64 * MediaQuery.textScalerOf(context).scale(1),
           ),
-          itemBuilder: (context, index) => PosterCard(work: works[index]),
+          itemBuilder: (context, index) =>
+              PosterCard(key: ValueKey(works[index].id), work: works[index]),
         );
       },
     );
@@ -2673,7 +2658,10 @@ class _WorkRow extends StatelessWidget {
           separatorBuilder: (_, index) => const SizedBox(width: 12),
           itemBuilder: (context, index) => SizedBox(
             width: width,
-            child: PosterCard(work: works[index]),
+            child: PosterCard(
+              key: ValueKey(works[index].id),
+              work: works[index],
+            ),
           ),
         ),
       );
