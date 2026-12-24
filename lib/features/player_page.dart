@@ -70,6 +70,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   final _episodeFocus = FocusNode(debugLabel: '当前集');
   late bool _fullscreen;
   late bool _fromStart;
+  late String _activeEpisodeId;
   int _generation = 0;
   double? _seekPosition;
   bool _dragging = false;
@@ -91,6 +92,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _fullscreen = widget.fullscreen;
     _locked = widget.locked;
     _fromStart = widget.fromStart;
+    _activeEpisodeId = widget.episodeId;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
@@ -122,6 +124,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         oldWidget.episodeId != widget.episodeId ||
         oldWidget.fromStart != widget.fromStart) {
       _fromStart = widget.fromStart;
+      _activeEpisodeId = widget.episodeId;
       _open();
     }
   }
@@ -191,6 +194,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   Future<void> _open({
+    String? episodeId,
     MediaAsset? assetOverride,
     Duration? resumePosition,
     bool autoPlay = true,
@@ -201,10 +205,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final request = _foreground && autoPlay ? Object() : null;
     _playRequest = request;
     _flushProgress();
+    final requestedEpisodeId = episodeId ?? _activeEpisodeId;
+    final keepWork = _work?.id == widget.workId;
     setState(() {
       _error = null;
-      _work = null;
-      _episode = null;
+      if (!keepWork) {
+        _work = null;
+        _episode = null;
+      }
       _asset = null;
       _event = null;
       _seekPosition = null;
@@ -230,7 +238,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       );
       if (!_current(attempt)) return;
       final episode = work?.episodes
-          .where((e) => e.id == widget.episodeId)
+          .where((e) => e.id == requestedEpisodeId)
           .firstOrNull;
       if (work == null || episode == null || episode.workId != work.id) {
         _fail(attempt, '此集已不可用，请重新选集');
@@ -272,6 +280,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _cancellation = null;
       _work = work;
       _episode = episode;
+      _activeEpisodeId = episode.id;
       _asset = asset;
       _session = session;
       _subscription = session.events.listen(
@@ -1977,22 +1986,17 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _switching = true;
     _preloader?.cancelPreparation(keep: episode.assetId);
     final attempt = ++_generation;
+    final position = _session?.position ?? Duration.zero;
+    final wasPlaying = _event?.status == PlayerStatus.playing;
     _flushProgress();
     try {
-      await _closeSession();
       if (!mounted || attempt != _generation) return;
-      final params = <String, String>{
-        if (_fullscreen)
-          'fullscreen': '1'
-        else if (_inline || !widget.adaptive)
-          'fullscreen': '0',
-        if (_locked) 'locked': '1',
-      };
-      final path = Uri(
-        path: '/play/${episode.workId}/${episode.id}',
-        queryParameters: params.isEmpty ? null : params,
+      _activeEpisodeId = episode.id;
+      await _open(
+        episodeId: episode.id,
+        resumePosition: position,
+        autoPlay: wasPlaying,
       );
-      context.replace(path.toString(), extra: _work);
     } catch (_) {
       _fail(attempt, '切集失败，请重试');
     }
