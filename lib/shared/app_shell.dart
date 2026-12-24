@@ -117,6 +117,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     final surface = Theme.of(context).scaffoldBackgroundColor;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final tint = location == '/' ? _coverLight : reeloAccent;
+    final selectedIndex = _destinations.indexWhere(
+      (item) => item.path == location,
+    );
     final navigation = Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousFocusIntent(),
@@ -124,22 +127,62 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
       child: FocusTraversalGroup(
         policy: ReadingOrderTraversalPolicy(),
-        child: Row(
-          children: [
-            for (final destination in _destinations)
-              Expanded(
-                child: _NavigationButton(
-                  label: destination.label,
-                  icon: destination.icon,
-                  selected: location == destination.path,
-                  television: television,
-                  focusNode: television
-                      ? _navigationNodes[destination.path]
-                      : null,
-                  onPressed: () => context.go(destination.path),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final count = _destinations.length;
+            final alignment = Alignment(
+              count == 1 ? 0 : -1 + selectedIndex * 2 / (count - 1),
+              0,
+            );
+            return Stack(
+              fit: StackFit.passthrough,
+              children: [
+                if (!television)
+                  IgnorePointer(
+                    child: AnimatedAlign(
+                      alignment: alignment,
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      curve: ReeloMotion.emphasis,
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / count,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 3,
+                          ),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: reeloAccent.withValues(alpha: .11),
+                              borderRadius: BorderRadius.circular(26),
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    for (final destination in _destinations)
+                      Expanded(
+                        child: _NavigationButton(
+                          label: destination.label,
+                          icon: destination.icon,
+                          selected: location == destination.path,
+                          television: television,
+                          focusNode: television
+                              ? _navigationNodes[destination.path]
+                              : null,
+                          onPressed: () => context.go(destination.path),
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -543,7 +586,7 @@ class _NavigationButton extends StatelessWidget {
             if (states.contains(WidgetState.focused)) {
               return reeloAccent.withValues(alpha: .33);
             }
-            return selected ? colors.onSurface.withValues(alpha: 0.065) : null;
+            return null;
           }),
           side: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.focused)
@@ -561,12 +604,6 @@ class _NavigationButton extends StatelessWidget {
                   horizontal: selected ? 10 : 8,
                   vertical: 2,
                 ),
-                decoration: selected
-                    ? BoxDecoration(
-                        color: reeloAccent.withValues(alpha: .13),
-                        borderRadius: BorderRadius.circular(20),
-                      )
-                    : null,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
