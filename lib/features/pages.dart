@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -2034,22 +2035,52 @@ class _DetailCover extends StatelessWidget {
                 .firstOrNull;
       return DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [
-              tint.withValues(alpha: 0.18),
-              Theme.of(context).colorScheme.surface,
-            ],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: tint.withValues(alpha: .20)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: Stack(
+            fit: StackFit.passthrough,
             children: [
+              Positioned.fill(
+                child: Opacity(
+                  opacity: .28,
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(
+                      sigmaX: 18,
+                      sigmaY: 18,
+                      tileMode: ui.TileMode.clamp,
+                    ),
+                    child: _WorkImage(
+                      work: work,
+                      asset: work.posterAsset,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        tint.withValues(alpha: .22),
+                        Theme.of(context)
+                            .colorScheme
+                            .surface
+                            .withValues(alpha: .94),
+                      ],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
               SizedBox(
                 width: imageWidth,
                 child: AspectRatio(
@@ -2221,6 +2252,9 @@ class _DetailCover extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
+                    ),
+                  ],
                 ),
               ),
             ],
