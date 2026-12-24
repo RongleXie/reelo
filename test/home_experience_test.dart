@@ -98,7 +98,6 @@ void main() {
     tester,
   ) async {
     await _openHome(tester);
-    final label = find.text('本期主推');
     final motion = find.byKey(const ValueKey('featured-drag-motion'));
     final gesture = await tester.startGesture(tester.getCenter(motion));
     await gesture.moveBy(const Offset(-72, 0));
