@@ -123,6 +123,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (oldWidget.workId != widget.workId ||
         oldWidget.episodeId != widget.episodeId ||
         oldWidget.fromStart != widget.fromStart) {
+      if (oldWidget.workId == widget.workId &&
+          widget.episodeId == _activeEpisodeId &&
+          oldWidget.fromStart == widget.fromStart) {
+        return;
+      }
       _fromStart = widget.fromStart;
       _activeEpisodeId = widget.episodeId;
       _open();
@@ -319,8 +324,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
       _scheduleHide();
       setState(() {});
+      _prepareNextEpisode();
     } catch (error) {
       _fail(attempt, _failureMessage(error));
+    }
+  }
+
+  void _prepareNextEpisode() {
+    final work = _work;
+    final episode = _episode;
+    final preloader = _preloader;
+    if (work == null || episode == null || preloader == null) return;
+    final index = work.episodes.indexOf(episode) + 1;
+    if (index < work.episodes.length) {
+      unawaited(preloader.prepareAsset(work.episodes[index].assetId));
     }
   }
 
@@ -360,11 +377,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     });
     if (playing && previous?.status != event.status) {
       _scheduleHide();
-      final episodes = _work!.episodes;
-      final next = episodes.indexOf(_episode!) + 1;
-      if (next < episodes.length) {
-        unawaited(_preloader?.prepareAsset(episodes[next].assetId));
-      }
+      _prepareNextEpisode();
     }
     // Only an explicit restart may replace saved progress on a zero-time play event.
     if (playing && _fromStart && event.position == Duration.zero) {
@@ -1698,7 +1711,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
     if (!mounted || session != _session) return;
     final position = session.position;
-    final wasPlaying = _event?.status == PlayerStatus.playing;
+    final wasPlaying =
+        _event?.status == PlayerStatus.playing ||
+        (_completed && ref.read(libraryProvider).autoPlay);
     final persist = _persist;
     setState(() => _switching = true);
     if (persist != null) {
@@ -1987,8 +2002,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _switching = true;
     _preloader?.cancelPreparation(keep: episode.assetId);
     final attempt = ++_generation;
-    final position = _session?.position ?? Duration.zero;
-    final wasPlaying = _event?.status == PlayerStatus.playing;
+    final wasPlaying =
+        _event?.status == PlayerStatus.playing ||
+        (_completed && ref.read(libraryProvider).autoPlay);
     _flushProgress();
     try {
       await _closeSession();
@@ -1996,12 +2012,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _activeEpisodeId = episode.id;
       await _open(
         episodeId: episode.id,
-        resumePosition: position,
+        resumePosition: Duration.zero,
         autoPlay: wasPlaying,
         sessionAlreadyClosed: true,
       );
     } catch (_) {
-      _fail(attempt, '切集失败，请重试');
+      if (_current(attempt)) _fail(attempt, '切集失败，请重试');
     }
   }
 
