@@ -63,7 +63,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/play/:workId/:episodeId',
             pageBuilder: (context, state) => NoTransitionPage<void>(
-              key: const ValueKey('reelo-player-route'),
+              key: state.pageKey,
               child: PlayerPage(
                 fromStart: state.uri.queryParameters['start'] == '0',
                 fullscreen: state.uri.queryParameters['fullscreen'] == '1',
