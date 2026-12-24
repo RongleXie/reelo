@@ -254,6 +254,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
         : (_drag / width).clamp(-.14, .14).toDouble();
     final settling = _drag.abs() < .001;
     return AnimatedContainer(
+      key: const ValueKey('featured-drag-motion'),
       duration: settling && motion ? ReeloMotion.standard : Duration.zero,
       curve: ReeloMotion.exit,
       transformAlignment: Alignment.center,
