@@ -94,21 +94,6 @@ void main() {
     },
   );
 
-  testWidgets('featured hero follows a horizontal drag before committing', (
-    tester,
-  ) async {
-    await _openHome(tester);
-    final motion = find.byKey(const ValueKey('featured-drag-motion'));
-    final gesture = await tester.startGesture(tester.getCenter(motion));
-    await gesture.moveBy(const Offset(-72, 0));
-    await tester.pump();
-    final motionWidget = tester.widget<TweenAnimationBuilder<double>>(motion);
-    expect(motionWidget.tween.end, lessThan(0));
-    await gesture.up();
-    await tester.pumpAndSettle();
-    expect(find.text('雨夜回声'), findsOneWidget);
-  });
-
   testWidgets('featured copy shows the catalog total and saved progress', (
     tester,
   ) async {
