@@ -345,6 +345,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
         : '续看第 ${episode.number} 集';
     final choices = widget.works.length;
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onHorizontalDragStart: choices < 2 ? null : (_) => _drag = 0,
       onHorizontalDragUpdate: choices < 2
           ? null
