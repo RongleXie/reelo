@@ -253,16 +253,14 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
         ? 0.0
         : (_drag / width).clamp(-.14, .14).toDouble();
     final settling = _drag.abs() < .001;
-    return AnimatedSlide(
-      offset: Offset(fraction, 0),
+    return AnimatedContainer(
       duration: settling && motion ? ReeloMotion.standard : Duration.zero,
       curve: ReeloMotion.exit,
-      child: AnimatedScale(
-        scale: 1 - fraction.abs() * .035,
-        duration: settling && motion ? ReeloMotion.standard : Duration.zero,
-        curve: ReeloMotion.exit,
-        child: child,
-      ),
+      transformAlignment: Alignment.center,
+      transform: Matrix4.identity()
+        ..translate(fraction * width)
+        ..scale(1 - fraction.abs() * .035),
+      child: child,
     );
   }
 
