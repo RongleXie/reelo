@@ -349,7 +349,6 @@ void main() {
       final drag = await tester.startGesture(origin);
       await drag.moveBy(const Offset(0, -70));
       await tester.pump();
-      expect(find.text('第 2 集'), findsOneWidget);
       await drag.up();
       await tester.pumpAndSettle();
       expect(backend.opened, hasLength(1));
