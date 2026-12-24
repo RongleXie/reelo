@@ -1376,115 +1376,63 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         ),
                       )
                     else ...[
-                      AnimatedSwitcher(
+                      _FadePresence(
+                        visible: _controlsVisible,
                         duration: controlDuration,
-                        switchInCurve: ReeloMotion.enter,
-                        switchOutCurve: ReeloMotion.exit,
-                        layoutBuilder: (currentChild, _) =>
-                            currentChild ?? const SizedBox.shrink(),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, -0.08),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
+                        begin: const Offset(0, -0.08),
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black87,
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 4, 8, 28),
+                              child: header,
+                            ),
                           ),
                         ),
-                        child: _controlsVisible
-                            ? IgnorePointer(
-                                key: const ValueKey('visible-header'),
-                                ignoring: false,
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: DecoratedBox(
-                                    decoration: const BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Colors.black87,
-                                          Colors.transparent,
-                                        ],
-                                      ),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                        8,
-                                        4,
-                                        8,
-                                        28,
-                                      ),
-                                      child: header,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('hidden-header'),
-                              ),
                       ),
-                      AnimatedSwitcher(
+                      _FadePresence(
+                        visible: _controlsVisible,
                         duration: controlDuration,
-                        switchInCurve: ReeloMotion.enter,
-                        switchOutCurve: ReeloMotion.exit,
-                        layoutBuilder: (currentChild, _) =>
-                            currentChild ?? const SizedBox.shrink(),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, 0.08),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
-                          ),
-                        ),
-                        child: _controlsVisible
-                            ? IgnorePointer(
-                                key: const ValueKey('visible-controls'),
-                                ignoring: false,
-                                child: Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: FractionallySizedBox(
-                                    widthFactor: 1,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        maxHeight:
-                                            MediaQuery.sizeOf(context).height *
-                                            0.65,
-                                      ),
-                                      child: DecoratedBox(
-                                        decoration: const BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topCenter,
-                                            end: Alignment.bottomCenter,
-                                            colors: [
-                                              Colors.transparent,
-                                              Colors.black54,
-                                              Colors.black87,
-                                            ],
-                                            stops: [0, 0.38, 1],
-                                          ),
-                                        ),
-                                        child: SingleChildScrollView(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            16,
-                                            28,
-                                            16,
-                                            12,
-                                          ),
-                                          child: controls,
-                                        ),
-                                      ),
-                                    ),
+                        begin: const Offset(0, 0.08),
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: FractionallySizedBox(
+                            widthFactor: 1,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: MediaQuery.sizeOf(context).height * .65,
+                              ),
+                              child: DecoratedBox(
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.transparent,
+                                      Colors.black54,
+                                      Colors.black87,
+                                    ],
+                                    stops: [0, .38, 1],
                                   ),
                                 ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('hidden-controls'),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(16, 28, 16, 12),
+                                  child: controls,
+                                ),
                               ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ],
@@ -2082,4 +2030,93 @@ class _PlaybackBadge extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _FadePresence extends StatefulWidget {
+  const _FadePresence({
+    required this.visible,
+    required this.duration,
+    required this.begin,
+    required this.child,
+  });
+
+  final bool visible;
+  final Duration duration;
+  final Offset begin;
+  final Widget child;
+
+  @override
+  State<_FadePresence> createState() => _FadePresenceState();
+}
+
+class _FadePresenceState extends State<_FadePresence>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: widget.duration,
+    value: widget.visible ? 1 : 0,
+  )..addStatusListener(_onStatus);
+  Widget? _child;
+
+  @override
+  void initState() {
+    super.initState();
+    _child = widget.visible ? widget.child : null;
+  }
+
+  @override
+  void didUpdateWidget(_FadePresence oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _controller.duration = widget.duration;
+    if (widget.visible) {
+      _child = widget.child;
+      if (!oldWidget.visible) _controller.forward();
+    } else if (oldWidget.visible) {
+      _controller.reverse();
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && !widget.visible && mounted) {
+      setState(() => _child = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeStatusListener(_onStatus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = _child;
+    if (child == null) return const SizedBox.shrink();
+    final animation = CurvedAnimation(
+      parent: _controller,
+      curve: ReeloMotion.enter,
+      reverseCurve: ReeloMotion.exit,
+    );
+    return ExcludeFocus(
+      excluding: !widget.visible,
+      child: ExcludeSemantics(
+        excluding: !widget.visible,
+        child: IgnorePointer(
+          ignoring: !widget.visible,
+          child: FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: widget.begin,
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
