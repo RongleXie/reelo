@@ -324,7 +324,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
       _scheduleHide();
       setState(() {});
-      _prepareNextEpisode();
     } catch (error) {
       _fail(attempt, _failureMessage(error));
     }
