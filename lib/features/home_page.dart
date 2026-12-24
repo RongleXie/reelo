@@ -431,6 +431,121 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                 if (wide) ...[const SizedBox(height: 24), actions],
               ],
             );
+            if (!wide) {
+              final heroHeight = (constraints.maxWidth * 1.16)
+                  .clamp(410.0, 492.0)
+                  .toDouble();
+              final foregroundWidth = (constraints.maxWidth * .50)
+                  .clamp(170.0, 220.0)
+                  .toDouble();
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  boxShadow: [
+                    BoxShadow(
+                      color: tint.withValues(alpha: .16),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: SizedBox(
+                    height: heroHeight,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (ambient != null)
+                          AnimatedSwitcher(
+                            duration: motion
+                                ? ReeloMotion.standard
+                                : Duration.zero,
+                            layoutBuilder: (child, _) =>
+                                child ?? const SizedBox.shrink(),
+                            child: Opacity(
+                              key: ValueKey('${current.id}-mobile-ambient'),
+                              opacity: .58,
+                              child: ImageFiltered(
+                                imageFilter: ui.ImageFilter.blur(
+                                  sigmaX: 26,
+                                  sigmaY: 26,
+                                  tileMode: ui.TileMode.clamp,
+                                ),
+                                child: _WorkImage(
+                                  work: current,
+                                  asset: ambient,
+                                  alignment: Alignment.center,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          ColoredBox(color: panel),
+                        const Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [0, .38, .68, 1],
+                                colors: [
+                                  Color(0x16090B0F),
+                                  Color(0x22090B0F),
+                                  Color(0xC7090B0F),
+                                  Color(0xF7090B0F),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.topCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 14),
+                            child: SizedBox(
+                              width: foregroundWidth,
+                              height: heroHeight * .58,
+                              child: GestureDetector(
+                                onTap: _openDetail,
+                                child: HeroMode(
+                                  enabled: motion,
+                                  child: Hero(
+                                    tag: 'poster-${current.id}',
+                                    child: PosterArtwork(
+                                      key: ValueKey('${current.id}-mobile'),
+                                      work: current,
+                                      showMetadata: false,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: padding,
+                          right: padding,
+                          bottom: 10,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              info,
+                              const SizedBox(height: 10),
+                              actions,
+                              if (choices > 1) ...[
+                                const SizedBox(height: 2),
+                                Align(alignment: Alignment.center, child: tabs),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
             return DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: radius,
