@@ -1387,10 +1387,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black87,
-                                  Colors.transparent,
-                                ],
+                                colors: [Colors.black87, Colors.transparent],
                               ),
                             ),
                             child: Padding(
@@ -1410,7 +1407,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                             widthFactor: 1,
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
-                                maxHeight: MediaQuery.sizeOf(context).height * .65,
+                                maxHeight:
+                                    MediaQuery.sizeOf(context).height * .65,
                               ),
                               child: DecoratedBox(
                                 decoration: const BoxDecoration(
@@ -1426,7 +1424,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                                   ),
                                 ),
                                 child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(16, 28, 16, 12),
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    28,
+                                    16,
+                                    12,
+                                  ),
                                   child: controls,
                                 ),
                               ),
@@ -2071,8 +2074,9 @@ class _FadePresenceState extends State<_FadePresence>
     if (widget.visible) {
       _child = widget.child;
       if (!oldWidget.visible) _controller.forward();
-    } else if (oldWidget.visible) {
-      _controller.reverse();
+    } else {
+      if (oldWidget.visible) _controller.reverse();
+      if (_controller.isDismissed) _child = null;
     }
   }
 
