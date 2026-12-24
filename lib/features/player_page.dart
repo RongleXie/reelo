@@ -45,6 +45,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Object? _playRequest;
   bool _awaitingPlayback = false;
   bool _switching = false;
+  Episode? _pendingEpisode;
   bool _completed = false;
   bool _panelOpen = false;
   bool _locked = false;
@@ -324,6 +325,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
       _scheduleHide();
       setState(() {});
+      if (_pendingEpisode?.id == episode.id) {
+        _pendingEpisode = null;
+      }
     } catch (error) {
       _fail(attempt, _failureMessage(error));
     }
@@ -529,6 +533,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               const Center(
                 child: CircularProgressIndicator(color: reeloAccent),
               ),
+              if (_pendingEpisode != null)
+                Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 76),
+                    child: _PlaybackBadge(
+                      '正在进入第 ${_pendingEpisode!.number} 集',
+                    ),
+                  ),
+                ),
               Align(
                 alignment: Alignment.topLeft,
                 child: IconButton(
@@ -2020,7 +2034,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _selectEpisode(Episode episode) async {
     if (_switching || _error != null || episode.id == _episode?.id) return;
-    _switching = true;
+    setState(() {
+      _switching = true;
+      _pendingEpisode = episode;
+    });
     _preloader?.cancelPreparation(keep: episode.assetId);
     final attempt = ++_generation;
     final wasPlaying =
