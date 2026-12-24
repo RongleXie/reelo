@@ -232,20 +232,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     boxShadow: [
                                       BoxShadow(
                                         color: tint.withValues(
-                                          alpha: dark ? 0.24 : 0.16,
+                                          alpha: dark ? 0.16 : 0.09,
                                         ),
-                                        blurRadius: 32,
-                                        spreadRadius: 1,
-                                        offset: const Offset(-24, 9),
-                                      ),
-                                      BoxShadow(
-                                        color: Color.lerp(
-                                          tint,
-                                          surface,
-                                          .38,
-                                        )!.withValues(alpha: .20),
-                                        blurRadius: 26,
-                                        offset: const Offset(30, 10),
+                                        blurRadius: 24,
+                                        offset: const Offset(0, 10),
                                       ),
                                     ],
                                   ),
@@ -281,15 +271,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           ),
                                           border: Border.all(
                                             color: Colors.white.withValues(
-                                              alpha: 0.13,
+                                              alpha: 0.09,
                                             ),
                                           ),
                                           boxShadow: [
                                             BoxShadow(
                                               color: Colors.white.withValues(
-                                                alpha: dark ? .05 : .42,
+                                                alpha: dark ? .035 : .24,
                                               ),
-                                              blurRadius: 1,
+                                              blurRadius: 2,
                                               offset: const Offset(0, -1),
                                             ),
                                           ],
