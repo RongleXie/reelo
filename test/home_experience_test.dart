@@ -99,13 +99,14 @@ void main() {
   ) async {
     await _openHome(tester);
     final label = find.text('本期主推');
-    final gesture = await tester.startGesture(tester.getCenter(label));
+    final motion = find.byKey(const ValueKey('featured-drag-motion'));
+    final gesture = await tester.startGesture(tester.getCenter(motion));
     await gesture.moveBy(const Offset(-72, 0));
     await tester.pump();
-    final motion = tester.widget<AnimatedContainer>(
-      find.byKey(const ValueKey('featured-drag-motion')),
+    final motionWidget = tester.widget<AnimatedContainer>(
+      motion,
     );
-    expect(motion.transform!.storage[12], lessThan(0));
+    expect(motionWidget.transform!.storage[12], lessThan(0));
     await gesture.up();
     await tester.pumpAndSettle();
     expect(find.text('雨夜回声'), findsOneWidget);
