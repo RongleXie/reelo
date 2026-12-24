@@ -94,6 +94,22 @@ void main() {
     },
   );
 
+  testWidgets('featured hero follows a horizontal drag before committing', (
+    tester,
+  ) async {
+    await _openHome(tester);
+    final label = find.text('本期主推');
+    final before = tester.getTopLeft(label);
+    final gesture = await tester.startGesture(tester.getCenter(label));
+    await gesture.moveBy(const Offset(-72, 0));
+    await tester.pump();
+    final during = tester.getTopLeft(label);
+    expect(during.dx, lessThan(before.dx));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('雨夜回声'), findsOneWidget);
+  });
+
   testWidgets('featured copy shows the catalog total and saved progress', (
     tester,
   ) async {
