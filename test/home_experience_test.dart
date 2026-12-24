@@ -104,7 +104,7 @@ void main() {
     await gesture.moveBy(const Offset(-72, 0));
     await tester.pump();
     final during = tester.getTopLeft(label);
-    expect(during.dx, lessThan(before.dx));
+    expect(during.dx, lessThanOrEqualTo(before.dx - 48));
     await gesture.up();
     await tester.pumpAndSettle();
     expect(find.text('雨夜回声'), findsOneWidget);
