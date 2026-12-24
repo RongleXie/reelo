@@ -258,8 +258,13 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
       curve: ReeloMotion.exit,
       transformAlignment: Alignment.center,
       transform: Matrix4.identity()
-        ..translate(fraction * width)
-        ..scale(1 - fraction.abs() * .035),
+        ..translateByDouble(fraction * width, 0, 0, 1)
+        ..scaleByDouble(
+          1 - fraction.abs() * .035,
+          1 - fraction.abs() * .035,
+          1,
+          1,
+        ),
       child: child,
     );
   }
