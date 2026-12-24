@@ -1103,6 +1103,34 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   double _doubleTapX = 0;
   double _videoWidth = 1;
+  int _remoteRow = 1;
+  int _remoteIndex = -1;
+
+  List<FocusNode> _remoteHeaderRow() => [
+    _backFocus,
+    _favoriteFocus,
+    _settingsFocus,
+    if (_asset?.hasVariants == true) _variantsFocus,
+    _lockFocus,
+  ];
+
+  List<FocusNode> _remotePlaybackRow() => [
+    if (_event!.duration > Duration.zero) _rewindFocus,
+    if (_episode != _work!.episodes.first) _previousFocus,
+    _playbackFocus,
+    if (_episode != _work!.episodes.last) _nextFocus,
+    _episodesFocus,
+  ];
+
+  int _focusedIndex(List<FocusNode> row) {
+    final focused = FocusManager.instance.primaryFocus;
+    return row.indexWhere(
+      (node) =>
+          identical(node, focused) ||
+          node.hasFocus ||
+          node.debugLabel == focused?.debugLabel,
+    );
+  }
 
   void _moveFocus(TraversalDirection direction) {
     final header = [
@@ -1112,22 +1140,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       if (_asset?.hasVariants == true) _variantsFocus,
       _lockFocus,
     ];
-    final playback = [
-      if (_event!.duration > Duration.zero) _rewindFocus,
-      if (_episode != _work!.episodes.first) _previousFocus,
-      _playbackFocus,
-      if (_episode != _work!.episodes.last) _nextFocus,
-      _episodesFocus,
-    ];
-    final inHeader = header.any((node) => node.hasFocus);
+    final playback = _remotePlaybackRow();
+    final inHeader = _remoteRow == 0;
     if (direction == TraversalDirection.up) {
       if (!inHeader) {
-        (_seekFocus.hasFocus ? _playbackFocus : _settingsFocus).requestFocus();
+        _remoteRow = 0;
+        _remoteIndex = header.indexOf(_settingsFocus);
+        _settingsFocus.requestFocus();
       }
       return;
     }
     if (direction == TraversalDirection.down) {
       if (inHeader) {
+        _remoteRow = 1;
+        _remoteIndex = playback.indexOf(_playbackFocus);
         _playbackFocus.requestFocus();
       } else if (_event!.duration > Duration.zero) {
         _seekFocus.requestFocus();
@@ -1135,62 +1161,68 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return;
     }
     final row = inHeader ? header : playback;
-    final focused = FocusManager.instance.primaryFocus;
-    final index = row.indexWhere(
-      (node) =>
-          identical(node, focused) ||
-          node.hasFocus ||
-          node.debugLabel == focused?.debugLabel,
-    );
-    final next = index + (direction == TraversalDirection.left ? -1 : 1);
+    var index = _remoteIndex;
+    if (index < 0 || index >= row.length || _focusedIndex(row) < 0) {
+      index = _focusedIndex(row);
+    }
     if (index < 0) {
-      _playbackFocus.requestFocus();
-    } else if (next >= 0 && next < row.length) {
+      index = row.indexOf(_playbackFocus);
+      if (index < 0) index = 0;
+    }
+    final next = index + (direction == TraversalDirection.left ? -1 : 1);
+    if (next >= 0 && next < row.length) {
+      _remoteRow = inHeader ? 0 : 1;
+      _remoteIndex = next;
       row[next].requestFocus();
     }
   }
 
   bool _activateFocusedControl() {
-    final focused = FocusManager.instance.primaryFocus;
-    if (focused == null) return false;
-    if (_backFocus.hasFocus) {
+    final row = _remoteRow == 0 ? _remoteHeaderRow() : _remotePlaybackRow();
+    var index = _remoteIndex;
+    if (index < 0 || index >= row.length || _focusedIndex(row) < 0) {
+      index = _focusedIndex(row);
+    }
+    if (index < 0 || index >= row.length) return false;
+    final focused = row[index];
+    if (focused == _backFocus) {
       _back();
       return true;
     }
-    if (_favoriteFocus.hasFocus) {
+    if (focused == _favoriteFocus) {
       unawaited(_toggleFavorite(_work!.id));
       return true;
     }
-    if (_settingsFocus.hasFocus) {
+    if (focused == _settingsFocus) {
       unawaited(_showPreferences());
       return true;
     }
-    if (_variantsFocus.hasFocus && _asset?.hasVariants == true) {
+    if (focused == _variantsFocus && _asset?.hasVariants == true) {
       unawaited(_showMediaVariants());
       return true;
     }
-    if (_lockFocus.hasFocus) {
+    if (focused == _lockFocus) {
       unawaited(_setBoost(false));
       setState(() => _locked = true);
       return true;
     }
-    if (_rewindFocus.hasFocus) {
+    if (focused == _rewindFocus) {
       _jump(-15);
       return true;
     }
-    if (_previousFocus.hasFocus) {
+    if (focused == _previousFocus) {
       _switchEpisode(-1);
       return true;
     }
-    if (_playbackFocus.hasFocus) {
+    if (focused == _playbackFocus) {
       unawaited(_togglePlayback());
       return true;
     }
-    if (_nextFocus.hasFocus) {
+    if (focused == _nextFocus) {
       _switchEpisode(1);
       return true;
     }
-    if (_episodesFocus.hasFocus) {
+    if (focused == _episodesFocus) {
       unawaited(_showEpisodes());
       return true;
     }
@@ -1788,6 +1820,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return selection;
     } finally {
       _panelOpen = false;
+      _remoteRow = 1;
+      _remoteIndex = -1;
       if (mounted) {
         _scheduleHide();
         if (ref.read(televisionProvider) && !_locked) {

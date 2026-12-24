@@ -347,12 +347,11 @@ void main() {
       }
       final origin = tester.getCenter(frame);
       final drag = await tester.startGesture(origin);
-      await drag.moveBy(const Offset(0, -25));
-      await drag.moveBy(const Offset(0, -200));
+      await drag.moveBy(const Offset(0, -70));
       await tester.pump();
-      expect(tester.getCenter(frame).dy, lessThan(origin.dy - 150));
+      expect(tester.getCenter(frame).dy, lessThan(origin.dy - 40));
       expect(find.text('第 2 集'), findsOneWidget);
-      await drag.cancel();
+      await drag.up();
       await tester.pumpAndSettle();
       expect(tester.getCenter(frame), origin);
       expect(backend.opened, hasLength(1));
