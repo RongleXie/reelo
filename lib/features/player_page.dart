@@ -198,6 +198,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     MediaAsset? assetOverride,
     Duration? resumePosition,
     bool autoPlay = true,
+    bool sessionAlreadyClosed = false,
   }) async {
     final attempt = ++_generation;
     _swipe.value = 0;
@@ -223,7 +224,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _boosting = false;
     });
     try {
-      await _closeSession();
+      if (!sessionAlreadyClosed) await _closeSession();
       if (!_current(attempt)) return;
       final cancellation = CancellationToken();
       _cancellation = cancellation;
@@ -1990,12 +1991,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final wasPlaying = _event?.status == PlayerStatus.playing;
     _flushProgress();
     try {
+      await _closeSession();
       if (!mounted || attempt != _generation) return;
       _activeEpisodeId = episode.id;
       await _open(
         episodeId: episode.id,
         resumePosition: position,
         autoPlay: wasPlaying,
+        sessionAlreadyClosed: true,
       );
     } catch (_) {
       _fail(attempt, '切集失败，请重试');
