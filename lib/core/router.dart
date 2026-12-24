@@ -25,21 +25,31 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
         ),
         routes: [
-          GoRoute(path: '/', builder: (context, state) => const HomePage()),
+          GoRoute(
+            path: '/',
+            pageBuilder: (context, state) =>
+                const NoTransitionPage<void>(child: HomePage()),
+          ),
           GoRoute(
             path: '/discover',
-            builder: (context, state) =>
-                DiscoverPage(genre: state.uri.queryParameters['genre'] ?? ''),
+            pageBuilder: (context, state) => NoTransitionPage<void>(
+              child: DiscoverPage(
+                genre: state.uri.queryParameters['genre'] ?? '',
+              ),
+            ),
           ),
           GoRoute(
             path: '/library',
-            builder: (context, state) => LibraryPage(
-              history: state.uri.queryParameters['tab'] == 'history',
+            pageBuilder: (context, state) => NoTransitionPage<void>(
+              child: LibraryPage(
+                history: state.uri.queryParameters['tab'] == 'history',
+              ),
             ),
           ),
           GoRoute(
             path: '/profile',
-            builder: (context, state) => const ProfilePage(),
+            pageBuilder: (context, state) =>
+                const NoTransitionPage<void>(child: ProfilePage()),
           ),
           GoRoute(
             path: '/detail/:workId',

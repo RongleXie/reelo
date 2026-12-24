@@ -1346,14 +1346,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         duration: controlDuration,
                         switchInCurve: ReeloMotion.enter,
                         switchOutCurve: ReeloMotion.exit,
-                        layoutBuilder: (currentChild, previousChildren) =>
-                            Stack(
-                              fit: StackFit.passthrough,
-                              children: [
-                                ...previousChildren,
-                                if (currentChild != null) currentChild,
-                              ],
-                            ),
+                        layoutBuilder: (currentChild, _) =>
+                            currentChild ?? const SizedBox.shrink(),
                         transitionBuilder: (child, animation) => FadeTransition(
                           opacity: animation,
                           child: SlideTransition(
@@ -1401,14 +1395,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                         duration: controlDuration,
                         switchInCurve: ReeloMotion.enter,
                         switchOutCurve: ReeloMotion.exit,
-                        layoutBuilder: (currentChild, previousChildren) =>
-                            Stack(
-                              fit: StackFit.passthrough,
-                              children: [
-                                ...previousChildren,
-                                if (currentChild != null) currentChild,
-                              ],
-                            ),
+                        layoutBuilder: (currentChild, _) =>
+                            currentChild ?? const SizedBox.shrink(),
                         transitionBuilder: (child, animation) => FadeTransition(
                           opacity: animation,
                           child: SlideTransition(

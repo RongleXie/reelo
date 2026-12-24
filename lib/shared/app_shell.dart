@@ -93,23 +93,25 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     final showDock = _destinations.any((item) => item.path == location);
     final transitionedChild = showDock
-        ? TweenAnimationBuilder<double>(
-            key: ValueKey(location),
-            tween: Tween(begin: 0.0, end: 1.0),
+        ? AnimatedSwitcher(
             duration: television || MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
-                : const Duration(milliseconds: 280),
-            curve: ReeloMotion.enter,
-            builder: (context, value, child) {
-              return Opacity(
-                opacity: value,
-                child: Transform.translate(
-                  offset: Offset(0, (1 - value) * 10),
-                  child: child,
-                ),
-              );
-            },
-            child: child,
+                : ReeloMotion.page,
+            switchInCurve: ReeloMotion.enter,
+            switchOutCurve: ReeloMotion.exit,
+            layoutBuilder: (currentChild, _) =>
+                currentChild ?? const SizedBox.shrink(),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.018),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(key: ValueKey(location), child: child),
           )
         : child;
     final surface = Theme.of(context).scaffoldBackgroundColor;
