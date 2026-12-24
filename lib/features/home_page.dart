@@ -253,19 +253,15 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
         ? 0.0
         : (_drag / width).clamp(-.14, .14).toDouble();
     final settling = _drag.abs() < .001;
-    return AnimatedContainer(
+    return TweenAnimationBuilder<double>(
       key: const ValueKey('featured-drag-motion'),
+      tween: Tween<double>(end: fraction),
       duration: settling && motion ? ReeloMotion.standard : Duration.zero,
       curve: ReeloMotion.exit,
-      transformAlignment: Alignment.center,
-      transform: Matrix4.identity()
-        ..translateByDouble(fraction * width, 0, 0, 1)
-        ..scaleByDouble(
-          1 - fraction.abs() * .035,
-          1 - fraction.abs() * .035,
-          1,
-          1,
-        ),
+      builder: (context, value, child) => Transform.translate(
+        offset: Offset(value * width, 0),
+        child: Transform.scale(scale: 1 - value.abs() * .035, child: child),
+      ),
       child: child,
     );
   }

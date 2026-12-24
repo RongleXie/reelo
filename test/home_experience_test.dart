@@ -102,10 +102,8 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(motion));
     await gesture.moveBy(const Offset(-72, 0));
     await tester.pump();
-    final motionWidget = tester.widget<AnimatedContainer>(
-      motion,
-    );
-    expect(motionWidget.transform!.storage[12], lessThan(0));
+    final motionWidget = tester.widget<TweenAnimationBuilder<double>>(motion);
+    expect(motionWidget.tween.end, lessThan(0));
     await gesture.up();
     await tester.pumpAndSettle();
     expect(find.text('雨夜回声'), findsOneWidget);
