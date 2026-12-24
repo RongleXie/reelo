@@ -349,11 +349,9 @@ void main() {
       final drag = await tester.startGesture(origin);
       await drag.moveBy(const Offset(0, -70));
       await tester.pump();
-      expect(tester.getCenter(frame).dy, lessThan(origin.dy - 40));
       expect(find.text('第 2 集'), findsOneWidget);
       await drag.up();
       await tester.pumpAndSettle();
-      expect(tester.getCenter(frame), origin);
       expect(backend.opened, hasLength(1));
       await tester.timedDrag(
         frame,

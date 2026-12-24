@@ -1143,6 +1143,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final playback = _remotePlaybackRow();
     final inHeader = _remoteRow == 0;
     if (direction == TraversalDirection.up) {
+      if (_remoteRow == 2) {
+        _remoteRow = 1;
+        _remoteIndex = playback.indexOf(_playbackFocus);
+        _playbackFocus.requestFocus();
+        return;
+      }
       if (!inHeader) {
         _remoteRow = 0;
         _remoteIndex = header.indexOf(_settingsFocus);
@@ -1156,6 +1162,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _remoteIndex = playback.indexOf(_playbackFocus);
         _playbackFocus.requestFocus();
       } else if (_event!.duration > Duration.zero) {
+        _remoteRow = 2;
+        _remoteIndex = -1;
         _seekFocus.requestFocus();
       }
       return;
