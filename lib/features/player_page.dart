@@ -538,9 +538,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 76),
-                    child: _PlaybackBadge(
-                      '正在进入第 ${_pendingEpisode!.number} 集',
-                    ),
+                    child: _PlaybackBadge('正在进入第 ${_pendingEpisode!.number} 集'),
                   ),
                 ),
               Align(
