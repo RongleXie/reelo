@@ -464,13 +464,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                 duration: motion
                                     ? ReeloMotion.standard
                                     : Duration.zero,
-                                layoutBuilder: (child, previous) => Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    ...previous,
-                                    if (child != null) child,
-                                  ],
-                                ),
+                                layoutBuilder: (child, _) =>
+                                    child ?? const SizedBox.shrink(),
                                 child: KeyedSubtree(
                                   key: ValueKey(current.id),
                                   child: _WorkImage(
@@ -523,6 +518,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                         duration: motion
                                             ? ReeloMotion.standard
                                             : Duration.zero,
+                                        layoutBuilder: (child, _) =>
+                                            child ?? const SizedBox.shrink(),
                                         child: HeroMode(
                                           enabled: motion,
                                           child: Hero(
