@@ -2052,10 +2052,7 @@ class _DetailCover extends StatelessWidget {
                       sigmaY: 18,
                       tileMode: ui.TileMode.clamp,
                     ),
-                    child: _WorkImage(
-                      work: work,
-                      asset: work.posterAsset,
-                    ),
+                    child: _WorkImage(work: work, asset: work.posterAsset),
                   ),
                 ),
               ),
@@ -2065,10 +2062,9 @@ class _DetailCover extends StatelessWidget {
                     gradient: LinearGradient(
                       colors: [
                         tint.withValues(alpha: .22),
-                        Theme.of(context)
-                            .colorScheme
-                            .surface
-                            .withValues(alpha: .94),
+                        Theme.of(
+                          context,
+                        ).colorScheme.surface.withValues(alpha: .94),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -2081,178 +2077,178 @@ class _DetailCover extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-              SizedBox(
-                width: imageWidth,
-                child: AspectRatio(
-                  aspectRatio: 2 / 3,
-                  child: HeroMode(
-                    enabled: !MediaQuery.disableAnimationsOf(context),
-                    child: Hero(
-                      tag: 'poster-${work.id}',
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(13),
-                        child: _WorkImage(
-                          work: work,
-                          asset: work.posterAsset,
-                          showFallbackTitle: true,
+                    SizedBox(
+                      width: imageWidth,
+                      child: AspectRatio(
+                        aspectRatio: 2 / 3,
+                        child: HeroMode(
+                          enabled: !MediaQuery.disableAnimationsOf(context),
+                          child: Hero(
+                            tag: 'poster-${work.id}',
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(13),
+                              child: _WorkImage(
+                                work: work,
+                                asset: work.posterAsset,
+                                showFallbackTitle: true,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              work.sourceName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: reeloAccent,
-                                letterSpacing: .4,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            width: 3,
-                            height: 3,
-                            decoration: const BoxDecoration(
-                              color: reeloAccent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              episodeLabel,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        work.title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 25,
-                          height: 1.16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      if (work.genres.isNotEmpty)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final genre in work.genres.take(3))
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: tint.withValues(alpha: .10),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: tint.withValues(alpha: .22),
-                                  ),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 5,
-                                  ),
+                            Row(
+                              children: [
+                                Flexible(
                                   child: Text(
-                                    genre,
+                                    work.sourceName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      height: 1.15,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: reeloAccent,
+                                      letterSpacing: .4,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  width: 3,
+                                  height: 3,
+                                  decoration: const BoxDecoration(
+                                    color: reeloAccent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    episodeLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              work.title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 25,
+                                height: 1.16,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            if (work.genres.isNotEmpty)
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final genre in work.genres.take(3))
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: tint.withValues(alpha: .10),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: tint.withValues(alpha: .22),
+                                        ),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 5,
+                                        ),
+                                        child: Text(
+                                          genre,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.15,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.onSurfaceVariant,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            const SizedBox(height: 16),
+                            if (savedEpisode != null) ...[
+                              Text(
+                                '看到第 ${savedEpisode.number} 集 · ${progress!.fraction == 0 ? '尚未开始' : '已保存进度'}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: reeloAccent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              if (progress!.fraction > 0 &&
+                                  progress!.fraction < 1) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)} / ${_formatWatchTime(progress!.duration)}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: LinearProgressIndicator(
+                                    minHeight: 3,
+                                    value: progress!.fraction,
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: .16,
+                                    ),
+                                    valueColor: const AlwaysStoppedAnimation(
+                                      reeloAccent,
+                                    ),
+                                    semanticsLabel: '详情观看进度',
+                                    semanticsValue:
+                                        '${(progress!.fraction * 100).round()}%',
+                                  ),
+                                ),
+                              ],
+                            ] else if (work.isRemote &&
+                                work.totalEpisodeCount != null)
+                              Text(
+                                '当前公开 ${work.episodes.length} 集',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
                               ),
                           ],
                         ),
-                      const SizedBox(height: 16),
-                      if (savedEpisode != null) ...[
-                        Text(
-                          '看到第 ${savedEpisode.number} 集 · ${progress!.fraction == 0 ? '尚未开始' : '已保存进度'}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: reeloAccent,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (progress!.fraction > 0 &&
-                            progress!.fraction < 1) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)} / ${_formatWatchTime(progress!.duration)}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            width: double.infinity,
-                            child: LinearProgressIndicator(
-                              minHeight: 3,
-                              value: progress!.fraction,
-                              backgroundColor: Colors.white.withValues(
-                                alpha: .16,
-                              ),
-                              valueColor: const AlwaysStoppedAnimation(
-                                reeloAccent,
-                              ),
-                              semanticsLabel: '详情观看进度',
-                              semanticsValue:
-                                  '${(progress!.fraction * 100).round()}%',
-                            ),
-                          ),
-                        ],
-                      ] else if (work.isRemote &&
-                          work.totalEpisodeCount != null)
-                        Text(
-                          '当前公开 ${work.episodes.length} 集',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                      ),
                     ),
                   ],
                 ),
