@@ -2670,7 +2670,6 @@ class PosterCard extends ConsumerWidget {
         (library) => library.favoriteWorkIds.contains(work.id),
       ),
     );
-    final accent = Color(work.accentColor);
     final metadata = work.genres.take(2).join(' · ');
     final savedEpisode = progress == null
         ? null
@@ -2701,16 +2700,6 @@ class PosterCard extends ConsumerWidget {
                       DecoratedBox(
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: accent.withValues(alpha: .22),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: accent.withValues(alpha: .10),
-                              blurRadius: 18,
-                              offset: const Offset(0, 7),
-                            ),
-                          ],
                         ),
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(20),
