@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -314,8 +315,11 @@ class _LifecycleSession extends FakePlayerSession {
   @override
   Future<void> dispose() async {
     disposals++;
-    if (release != null) await release!.future;
-    await super.dispose();
+    try {
+      if (release != null) await release!.future;
+    } finally {
+      await super.dispose();
+    }
     if (failCleanup) throw PlatformException(code: 'release_failed');
   }
 }
@@ -382,7 +386,11 @@ class _NativePlayback {
       final channel = EventChannel('reelo.player/events/$id');
       messenger.setMockStreamHandler(
         channel,
-        MockStreamHandler.inline(onListen: (_, sink) => _events[id] = sink),
+        MockStreamHandler.inline(
+          onListen: (_, sink) {
+            _events[id] = sink;
+          },
+        ),
       );
       addTearDown(() => messenger.setMockStreamHandler(channel, null));
     }
@@ -1532,6 +1540,64 @@ void main() {
   );
 
   testWidgets(
+    'slow drag, fling thresholds and direction resolve once with reduced motion',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      setupPlayer(catalog: _SeriesCatalog());
+      await open(tester, episode: '02');
+      final video = find.byKey(const ValueKey('player-video'));
+      final height = tester.getSize(video).height;
+      // Deliver exact post-recognition deltas. Real pointer dispatch is covered
+      // by the pending-release and repeated-swipe tests.
+      Future<void> drag(
+        double distance,
+        double velocity,
+        int episode,
+        int count,
+      ) async {
+        final detector = tester.widget<GestureDetector>(video);
+        detector.onVerticalDragStart!(
+          gestures.DragStartDetails(globalPosition: tester.getCenter(video)),
+        );
+        detector.onVerticalDragUpdate!(
+          gestures.DragUpdateDetails(
+            globalPosition: tester.getCenter(video) + Offset(0, distance),
+            delta: Offset(0, distance),
+            primaryDelta: distance,
+          ),
+        );
+        await tester.pump();
+        detector.onVerticalDragEnd!(
+          gestures.DragEndDetails(
+            velocity: gestures.Velocity(pixelsPerSecond: Offset(0, velocity)),
+            primaryVelocity: velocity,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(backend.opened, hasLength(count));
+        expect(backend.opened.last.label, '片段 $episode');
+        expect(
+          tester.getCenter(find.byKey(const ValueKey('episode-frame'))).dy,
+          closeTo(tester.getCenter(video).dy, .01),
+        );
+      }
+
+      await drag(-height * .21, 0, 2, 1);
+      await drag(-height * .23, 650, 2, 1);
+      await drag(-31, -550, 2, 1);
+      await drag(-32, -549, 2, 1);
+      await drag(-32, -550, 3, 2);
+      await drag(-height * .23, 0, 4, 3);
+      await drag(-height * .23, -900, 4, 3);
+      await drag(height * .23, 0, 3, 4);
+    },
+  );
+
+  testWidgets(
     'consecutive swipes stop at either boundary and release on exit',
     (tester) async {
       setupPlayer();
@@ -1590,8 +1656,12 @@ void main() {
       await tester.pump();
       await doubleTap(0.9);
       expect(session.position, const Duration(seconds: 21));
+      expect(find.text('+15  ·  00:21'), findsOneWidget);
       await doubleTap(0.1);
       expect(session.position, const Duration(seconds: 6));
+      expect(find.text('-15  ·  00:06'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('-15  ·  00:06'), findsNothing);
       await doubleTap(0.5);
       expect(session.currentEvent.status, PlayerStatus.playing);
       await tester.tap(find.byTooltip('锁定屏幕'));

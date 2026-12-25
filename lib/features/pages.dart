@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2533,6 +2534,7 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
               children: [
                 for (final episode in visible)
                   SizedBox(
+                    key: ValueKey(episode.id),
                     width: itemWidth,
                     height: 48,
                     child: _EpisodeNumber(

@@ -288,8 +288,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _lastSavedPosition = Duration.zero;
       _saveFailed = false;
       _completed = false;
-      _remoteRow = 1;
-      _remoteIndex = -1;
     });
     try {
       await closed;
@@ -1144,6 +1142,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     return GestureDetector(
       key: const ValueKey('player-video'),
       behavior: HitTestBehavior.opaque,
+      dragStartBehavior: gestures.DragStartBehavior.down,
       onTap: loading || _locked
           ? null
           : () {
@@ -1308,7 +1307,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _settleSwipe(double velocity, {bool cancel = false}) async {
     final offset = _swipe.value;
-    final fling = velocity.abs() >= 550 && offset.abs() * _videoHeight >= 32;
+    final fling = velocity.abs() >= 550 && offset.abs() >= 32 / _videoHeight;
     final commit =
         !cancel &&
         !_locked &&
@@ -1343,8 +1342,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   double _doubleTapX = 0;
   double _videoWidth = 1;
-  int _remoteRow = 1;
-  int _remoteIndex = -1;
 
   List<FocusNode> _remoteHeaderRow() => [
     _backFocus,
@@ -1362,77 +1359,40 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _episodesFocus,
   ];
 
-  int _focusedIndex(List<FocusNode> row) {
-    final focused = FocusManager.instance.primaryFocus;
-    return row.indexWhere(
-      (node) =>
-          identical(node, focused) ||
-          node.hasFocus ||
-          node.debugLabel == focused?.debugLabel,
-    );
-  }
-
   void _moveFocus(TraversalDirection direction) {
-    final header = [
-      _backFocus,
-      _favoriteFocus,
-      _settingsFocus,
-      if (_asset?.hasVariants == true) _variantsFocus,
-      _lockFocus,
-    ];
+    final header = _remoteHeaderRow();
     final playback = _remotePlaybackRow();
-    final inHeader = _remoteRow == 0;
+    final inHeader = header.any((node) => node.hasFocus);
     if (direction == TraversalDirection.up) {
-      if (_remoteRow == 2) {
-        _remoteRow = 1;
-        _remoteIndex = playback.indexOf(_playbackFocus);
+      if (_seekFocus.hasFocus) {
         _playbackFocus.requestFocus();
-        return;
-      }
-      if (!inHeader) {
-        _remoteRow = 0;
-        _remoteIndex = header.indexOf(_settingsFocus);
+      } else if (!inHeader) {
         _settingsFocus.requestFocus();
       }
       return;
     }
     if (direction == TraversalDirection.down) {
       if (inHeader) {
-        _remoteRow = 1;
-        _remoteIndex = playback.indexOf(_playbackFocus);
         _playbackFocus.requestFocus();
       } else if (_event!.duration > Duration.zero) {
-        _remoteRow = 2;
-        _remoteIndex = -1;
         _seekFocus.requestFocus();
       }
       return;
     }
     final row = inHeader ? header : playback;
-    var index = _remoteIndex;
-    if (index < 0 || index >= row.length || _focusedIndex(row) < 0) {
-      index = _focusedIndex(row);
-    }
+    var index = row.indexWhere((node) => node.hasFocus);
     if (index < 0) {
       index = row.indexOf(_playbackFocus);
       if (index < 0) index = 0;
     }
     final next = index + (direction == TraversalDirection.left ? -1 : 1);
     if (next >= 0 && next < row.length) {
-      _remoteRow = inHeader ? 0 : 1;
-      _remoteIndex = next;
       row[next].requestFocus();
     }
   }
 
   bool _activateFocusedControl() {
-    final row = _remoteRow == 0 ? _remoteHeaderRow() : _remotePlaybackRow();
-    var index = _remoteIndex;
-    if (index < 0 || index >= row.length || _focusedIndex(row) < 0) {
-      index = _focusedIndex(row);
-    }
-    if (index < 0 || index >= row.length) return false;
-    final focused = row[index];
+    final focused = FocusManager.instance.primaryFocus;
     if (focused == _backFocus) {
       _back();
       return true;
@@ -2035,8 +1995,6 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       return selection;
     } finally {
       _panelOpen = false;
-      _remoteRow = 1;
-      _remoteIndex = -1;
       if (mounted) {
         _scheduleHide();
         if (ref.read(televisionProvider) && !_locked) {

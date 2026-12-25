@@ -316,6 +316,44 @@ void main() {
     },
   );
 
+  testWidgets(
+    'TV keeps the episode identity when reversed and wakes without activating it',
+    (tester) async {
+      await launch(tester, Future.value('tv'));
+      container
+          .read(routerProvider)
+          .go('/play/summer-letter/summer-letter-01?fullscreen=1');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(backend.sessions.single.currentEvent.status, PlayerStatus.playing);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, '播放控制');
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.arrowRight);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, '当前集');
+      await tester.tap(find.text('倒序'));
+      await tester.pumpAndSettle();
+      final first = find
+          .ancestor(of: find.text('1'), matching: find.byType(InkWell))
+          .first;
+      final selected = tester.widget<InkWell>(first).focusNode!;
+      expect(selected.debugLabel, '当前集');
+      selected.requestFocus();
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowLeft);
+      await press(tester, LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('夏风有信 · 第 2 集'), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, '播放控制');
+      await press(tester, LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('全屏播放'), findsOneWidget);
+    },
+  );
+
   testWidgets('TV seeks from the slider and returns to playback control', (
     tester,
   ) async {
@@ -411,6 +449,28 @@ void main() {
         await tester.pumpAndSettle();
         await press(tester, LogicalKeyboardKey.enter);
         expect(session.currentEvent.status, PlayerStatus.playing);
+        await tester.tap(find.byTooltip('播放设置'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('1.5×'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        for (final size in [
+          const Size(768, 1024),
+          const Size(490, 768),
+          const Size(1024, 768),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('关闭'), findsOneWidget);
+          expect(backend.sessions.single, same(session));
+          expect(container.read(libraryProvider).playbackSpeed, 1.5);
+          final start = session.position;
+          await tester.pump(const Duration(seconds: 2));
+          expect(session.position - start, const Duration(seconds: 3));
+          expect(session.currentEvent.status, PlayerStatus.playing);
+        }
+        await tester.tap(find.byTooltip('关闭'), kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('暂停'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
       },
