@@ -27,7 +27,10 @@ class PlayerPage extends ConsumerStatefulWidget {
 class _PlayerPageState extends ConsumerState<PlayerPage>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   PlayerSession? _session;
-  CancellationToken? _cancellation;
+  PlaybackRequest? _attempt;
+  CancellationToken? _variantLookup;
+  Future<void>? _closing;
+  Timer? _releaseDeadline;
   PreparableCatalog? _preloader;
   StreamSubscription<PlaybackEvent>? _subscription;
   Work? _work;
@@ -38,14 +41,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> Function(PlaybackEvent)? _persist;
   String? _error;
   Timer? _watchdog;
+  Timer? _frameHint;
+  Timer? _frameDeadline;
+  bool _showFrameHint = false;
+  bool _frameReported = false;
+  Timer? _jumpTimer;
+  String? _jumpFeedback;
   Timer? _pauseDeadline;
   Timer? _hideControls;
   late bool _foreground;
   // Leaving the foreground revokes even a play request still waiting on a seek.
   Object? _playRequest;
   bool _awaitingPlayback = false;
-  bool _switching = false;
-  Episode? _pendingEpisode;
+  Duration? _resumePosition;
   bool _completed = false;
   bool _panelOpen = false;
   bool _locked = false;
@@ -71,8 +79,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   final _episodeFocus = FocusNode(debugLabel: '当前集');
   late bool _fullscreen;
   late bool _fromStart;
-  late String _activeEpisodeId;
+  late String _targetEpisodeId;
   int _generation = 0;
+  int _saveRevision = 0;
   double? _seekPosition;
   bool _dragging = false;
   late final AnimationController _swipe = AnimationController.unbounded(
@@ -93,12 +102,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _fullscreen = widget.fullscreen;
     _locked = widget.locked;
     _fromStart = widget.fromStart;
-    _activeEpisodeId = widget.episodeId;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     if (_fullscreen) _setSystemBars(true);
-    _open();
+    _open(episodeId: widget.episodeId);
   }
 
   @override
@@ -125,21 +133,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         oldWidget.episodeId != widget.episodeId ||
         oldWidget.fromStart != widget.fromStart) {
       if (oldWidget.workId == widget.workId &&
-          widget.episodeId == _activeEpisodeId &&
+          widget.episodeId == _targetEpisodeId &&
           oldWidget.fromStart == widget.fromStart) {
         return;
       }
       _fromStart = widget.fromStart;
-      _activeEpisodeId = widget.episodeId;
-      _open();
+      _preloader?.cancelPreparation();
+      _open(episodeId: widget.episodeId);
     }
   }
 
   bool _current(int attempt) => mounted && attempt == _generation;
 
-  Future<void> _closeSession() async {
-    _cancellation?.cancel();
-    _cancellation = null;
+  Future<void> _closeSession({bool handoff = false}) {
+    _attempt?.cancel();
+    _variantLookup?.cancel();
+    _variantLookup = null;
     final subscription = _subscription;
     final session = _session;
     _subscription = null;
@@ -150,6 +159,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _speedChange = null;
     _boosting = false;
     _watchdog?.cancel();
+    _stopFrameWatch();
+    _jumpTimer?.cancel();
+    _jumpFeedback = null;
     _pauseDeadline?.cancel();
     _pauseDeadline = null;
     _seekDeadline?.cancel();
@@ -158,7 +170,23 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _dragging = false;
     _hideControls?.cancel();
     subscription?.cancel().ignore();
-    if (session != null) await session.dispose();
+    // Every superseding intent joins the original release, including its
+    // deadline. A timeout never grants permission to open another player.
+    if (session == null) return _closing ?? Future<void>.value();
+    final previous = _attempt;
+    if (handoff) {
+      _releaseDeadline = Timer(const Duration(seconds: 5), () {
+        _attempt?.record('release.timeout');
+        _fail(_generation, '切集超时，请稍后重试');
+      });
+    }
+    previous?.record('release.start');
+    return _closing = Future.sync(session.dispose).whenComplete(() {
+      _releaseDeadline?.cancel();
+      _closing = null;
+      previous?.record('release.settled');
+      if (mounted && _error != null) setState(() {});
+    });
   }
 
   void _startWatchdog(int attempt) {
@@ -171,9 +199,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   void _fail(int attempt, String message) {
     if (!_current(attempt)) return;
+    _attempt?.record('failed');
+    _flushProgress();
     _generation++;
     _preloader?.cancelPreparation();
-    _flushProgress();
     _closeSession().ignore();
     if (_fullscreen) _setSystemBars(false);
     setState(() {
@@ -191,6 +220,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         return '来源暂未提供此集，请重新选集';
       }
     }
+    if (error is PlatformException && error.code == 'player_stopping') {
+      return '切集超时，请稍后重试';
+    }
     if (error is PlatformException ||
         error is UnsupportedError ||
         error is MissingPluginException) {
@@ -199,41 +231,75 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     return '视频加载失败，请检查网络后重试';
   }
 
+  void _retry() {
+    if (_error == null || _closing != null || !_foreground) return;
+    _open(
+      episodeId: _targetEpisodeId,
+      autoPlay: _playRequest != null || _event?.status == PlayerStatus.playing,
+      resumePosition: _resumePosition,
+      retryOf: _attempt?.traceId,
+    );
+  }
+
   Future<void> _open({
-    String? episodeId,
+    required String episodeId,
     MediaAsset? assetOverride,
     Duration? resumePosition,
     bool autoPlay = true,
-    bool sessionAlreadyClosed = false,
+    int? retryOf,
   }) async {
+    // Flush under the outgoing generation so a late write cannot report an
+    // error against the next episode, even when switching back to the same ID.
+    _flushProgress();
     final attempt = ++_generation;
+    final closed = _closeSession(handoff: true);
+    _targetEpisodeId = episodeId;
+    _resumePosition = resumePosition;
+    final cancellation = PlaybackRequest(
+      attempt,
+      retryOf: retryOf,
+      episodeNumber: _targetEpisode?.number,
+    );
+    _attempt = cancellation;
+    cancellation.record(retryOf == null ? 'intent.accepted' : 'retry.accepted');
     _swipe.value = 0;
     _controlsVisible = true;
     final request = _foreground && autoPlay ? Object() : null;
     _playRequest = request;
-    _flushProgress();
-    final requestedEpisodeId = episodeId ?? _activeEpisodeId;
     final keepWork = _work?.id == widget.workId;
+    if (PlaybackRequest.tracing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_current(attempt)) {
+          cancellation.record(
+            _event == null ? 'target.loading' : 'target.bound',
+          );
+        }
+      });
+    }
     setState(() {
       _error = null;
-      if (!keepWork) {
-        _work = null;
-        _episode = null;
-      }
+      if (!keepWork) _work = null;
+      _episode = null;
+      _persist = null;
       _asset = null;
       _event = null;
+      _frameReported = false;
       _seekPosition = null;
       _lastSavedPosition = Duration.zero;
       _saveFailed = false;
-      _switching = false;
       _completed = false;
-      _boosting = false;
+      _remoteRow = 1;
+      _remoteIndex = -1;
     });
     try {
-      if (!sessionAlreadyClosed) await _closeSession();
-      if (!_current(attempt)) return;
-      final cancellation = CancellationToken();
-      _cancellation = cancellation;
+      await closed;
+    } catch (_) {
+      _fail(attempt, '切集失败，请重试');
+      return;
+    }
+    if (!_current(attempt)) return;
+    try {
+      cancellation.record('lookup.start');
       _startWatchdog(attempt);
       final catalog = ref.read(catalogRepositoryProvider);
       if (catalog is PreparableCatalog) {
@@ -245,21 +311,26 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       );
       if (!_current(attempt)) return;
       final episode = work?.episodes
-          .where((e) => e.id == requestedEpisodeId)
+          .where((e) => e.id == episodeId)
           .firstOrNull;
       if (work == null || episode == null || episode.workId != work.id) {
         _fail(attempt, '此集已不可用，请重新选集');
         return;
       }
-      if (_immersive) setState(() => _work = work);
+      cancellation.episodeNumber = episode.number;
+      setState(() => _work = work);
       final asset =
           assetOverride ??
           await catalog.findAsset(episode.assetId, cancellation: cancellation);
       if (!_current(attempt)) return;
-      if (asset == null || (!asset.isRemote && !asset.redistributable)) {
+      if (asset == null ||
+          asset.workId != work.id ||
+          asset.episodeId != episode.id ||
+          (!asset.isRemote && !asset.redistributable)) {
         _fail(attempt, '来源暂未提供此集，请重新选集');
         return;
       }
+      cancellation.record('lookup.done');
       final storage = ref.read(libraryProvider.notifier);
       _persist = (event) => storage.saveProgress(
         workId: work.id,
@@ -284,10 +355,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         await session.dispose();
         return;
       }
-      _cancellation = null;
       _work = work;
       _episode = episode;
-      _activeEpisodeId = episode.id;
       _asset = asset;
       _session = session;
       _subscription = session.events.listen(
@@ -299,6 +368,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _fail(attempt, '视频播放失败，请重试');
         return;
       }
+      _watchFirstFrame(attempt, _event!);
       final saved = library.progressByWorkId[work.id];
       Duration? targetPosition = resumePosition;
       if (targetPosition == null &&
@@ -308,7 +378,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           !saved.isComplete) {
         targetPosition = saved.position;
       }
-      if (targetPosition != null) {
+      if (targetPosition != null && targetPosition != session.position) {
         await session.seek(targetPosition);
         if (!_current(attempt)) return;
       }
@@ -325,12 +395,55 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       }
       _scheduleHide();
       setState(() {});
-      if (_pendingEpisode?.id == episode.id) {
-        _pendingEpisode = null;
-      }
     } catch (error) {
+      if (cancellation.isCancelled) return;
       _fail(attempt, _failureMessage(error));
     }
+  }
+
+  void _stopFrameWatch() {
+    _frameHint?.cancel();
+    _frameDeadline?.cancel();
+    _frameDeadline = null;
+    _showFrameHint = false;
+  }
+
+  void _watchFirstFrame(int attempt, PlaybackEvent event) {
+    final session = _session;
+    if (session is! OhosPlayerSession) return;
+    if (session.hasFrame) {
+      _stopFrameWatch();
+      if (!_frameReported && PlaybackRequest.tracing) {
+        _frameReported = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_current(attempt)) _attempt?.record('cover.removed');
+        });
+      }
+      return;
+    }
+    if (!_foreground ||
+        _playRequest == null ||
+        event.status != PlayerStatus.playing) {
+      _stopFrameWatch();
+      return;
+    }
+    if (!const bool.fromEnvironment(
+          'REELO_FIRST_FRAME_GUARD',
+          defaultValue: true,
+        ) ||
+        _frameDeadline != null) {
+      return;
+    }
+    _frameHint = Timer(const Duration(seconds: 3), () {
+      if (_current(attempt) && !session.hasFrame) {
+        setState(() => _showFrameHint = true);
+      }
+    });
+    _frameDeadline = Timer(const Duration(seconds: 10), () {
+      if (!_current(attempt) || session.hasFrame) return;
+      _attempt?.record('frame.timeout');
+      _fail(attempt, '画面加载超时，请重试');
+    });
   }
 
   void _prepareNextEpisode() {
@@ -340,7 +453,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (work == null || episode == null || preloader == null) return;
     final index = work.episodes.indexOf(episode) + 1;
     if (index < work.episodes.length) {
-      unawaited(preloader.prepareAsset(work.episodes[index].assetId));
+      preloader.prepareAsset(work.episodes[index].assetId).ignore();
     }
   }
 
@@ -357,6 +470,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (playing && _playRequest == null) return;
     // A replay seek can still report the previous run's completed state.
     if (_awaitingPlayback && _completed && finished) return;
+    _watchFirstFrame(attempt, event);
     if (event.status == PlayerStatus.paused || finished) {
       _pauseDeadline?.cancel();
       _pauseDeadline = null;
@@ -379,8 +493,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       if (!playing && !_locked) _controlsVisible = true;
     });
     if (playing && previous?.status != event.status) {
+      _attempt?.record('playing');
       _scheduleHide();
       _prepareNextEpisode();
+    }
+    // Audio time before a real video frame is not watch progress.
+    final session = _session;
+    if (session is OhosPlayerSession && !session.hasFrame) {
+      if (finished && _playRequest != null) _fail(attempt, '画面加载超时，请重试');
+      return;
     }
     // Only an explicit restart may replace saved progress on a zero-time play event.
     if (playing && _fromStart && event.position == Duration.zero) {
@@ -388,6 +509,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     } else if ((playing || finished || event.status == PlayerStatus.paused) &&
         event.position > Duration.zero) {
       _fromStart = false;
+      _resumePosition = finished ? Duration.zero : event.position;
       _checkpoint = event;
       if (!playing ||
           _saveFailed ||
@@ -419,8 +541,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       _awaitingPlayback = false;
       _hideControls?.cancel();
       if (!_locked) _controlsVisible = true;
-      if (_session != null) _preloader?.cancelPreparation();
+      _preloader?.cancelPreparation();
       _watchdog?.cancel();
+      _stopFrameWatch();
       _flushProgress();
       _setBoost(false);
       final session = _session;
@@ -428,6 +551,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         unawaited(_pause(session));
       }
     } else if (_error == null &&
+        _closing == null &&
         (_session == null || _event?.status == PlayerStatus.preparing)) {
       _startWatchdog(_generation);
     }
@@ -440,6 +564,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final attempt = _generation;
     _playRequest = null;
     _watchdog?.cancel();
+    _stopFrameWatch();
     _hideControls?.cancel();
     _flushProgress();
     // The platform may acknowledge the command before the player stops.
@@ -473,9 +598,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _speedFocus.dispose();
     _episodeFocus.dispose();
     _generation++;
-    if (!_switching) _preloader?.cancelPreparation();
+    _preloader?.cancelPreparation();
+    _releaseDeadline?.cancel();
     WidgetsBinding.instance.removeObserver(this);
-    if (_fullscreen && !_switching) _setSystemBars(false);
+    if (_fullscreen) _setSystemBars(false);
     _flushProgress();
     _closeSession().ignore();
     super.dispose();
@@ -483,6 +609,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   void _saveRestart(PlaybackEvent event) {
     _fromStart = false;
+    _resumePosition = Duration.zero;
     _checkpoint = event;
     _flushProgress();
   }
@@ -497,20 +624,108 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _saveProgress(PlaybackEvent event) async {
     final attempt = _generation;
+    final revision = ++_saveRevision;
     final persist = _persist;
     try {
       await persist?.call(event);
-      if (_current(attempt)) {
+      if (_current(attempt) && revision == _saveRevision) {
         _saveFailed = false;
         _lastSavedPosition = event.position;
       }
     } catch (_) {
-      if (_current(attempt)) {
+      if (_current(attempt) && revision == _saveRevision) {
         _saveFailed = true;
         _checkpoint ??= event;
+        if (mounted) _showStorageFailure(context);
       }
-      if (_current(attempt) && mounted) _showStorageFailure(context);
     }
+  }
+
+  Work? get _currentWork {
+    final work = _work ?? widget.preview;
+    return work?.id == widget.workId ? work : null;
+  }
+
+  Episode? get _targetEpisode => _currentWork?.episodes
+      .where((item) => item.id == _targetEpisodeId)
+      .firstOrNull;
+
+  Widget _loadingView(Work work) {
+    final target = _targetEpisode;
+    final message = target == null ? null : '正在进入第 ${target.number} 集';
+    if (!_immersive) {
+      return ReeloPage(
+        bottomPadding: 28,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _PageBack(fallback: '/detail/${widget.workId}'),
+            const ReeloLoading(),
+            if (message != null) Center(child: Text(message)),
+            if (work.episodes.length > 1) ...[
+              const SizedBox(height: 20),
+              _EpisodeSelection(
+                work: work,
+                selectedId: _targetEpisodeId,
+                replaceRoute: true,
+                onSelect: _selectEpisode,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !_locked && !_fullscreen && context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.escape): _back},
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _video(work, null),
+            if (message != null)
+              IgnorePointer(
+                child: Align(
+                  alignment: const Alignment(0, .68),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: _PlaybackBadge(message),
+                  ),
+                ),
+              ),
+            Align(
+              alignment: Alignment.topLeft,
+              child: IconButton(
+                autofocus: ref.watch(televisionProvider),
+                tooltip: _locked ? '解除锁定' : '返回',
+                onPressed: _back,
+                icon: Icon(
+                  _locked ? Icons.lock_rounded : Icons.arrow_back_rounded,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            if (!_locked &&
+                work.episodes.length > 1 &&
+                MediaQuery.sizeOf(context).width >= 600)
+              Align(
+                alignment: Alignment.topRight,
+                child: IconButton(
+                  tooltip: '选集',
+                  onPressed: _showEpisodes,
+                  icon: const Icon(
+                    Icons.video_library_outlined,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -520,41 +735,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final episode = _episode;
     final event = _event;
     if (_error != null || work == null || episode == null || event == null) {
-      final preview = work ?? widget.preview;
-      if (_error == null &&
-          _immersive &&
-          preview != null &&
-          preview.id == widget.workId) {
-        return ColoredBox(
-          color: Colors.black,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              _episodeCover(preview),
-              Center(child: CircularProgressIndicator(color: colors.primary)),
-              if (_pendingEpisode != null)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 76),
-                    child: _PlaybackBadge('正在进入第 ${_pendingEpisode!.number} 集'),
-                  ),
-                ),
-              Align(
-                alignment: Alignment.topLeft,
-                child: IconButton(
-                  tooltip: '返回',
-                  onPressed: _back,
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      }
+      final preview = _currentWork;
+      if (_error == null && preview != null) return _loadingView(preview);
+      final target = _targetEpisode;
       return ReeloPage(
         bottomPadding: 28,
         child: Column(
@@ -564,12 +747,27 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               ReeloEmptyState(
                 icon: Icons.error_outline_rounded,
                 title: _error!,
-                description: '返回详情后可以重新选择剧集。',
+                description: target == null
+                    ? '返回详情后可以重新选择剧集。'
+                    : '${preview!.title} · 第 ${target.number} 集',
               ),
-              FilledButton.icon(
-                onPressed: _open,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('重试'),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _closing == null && _foreground ? _retry : null,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('重试'),
+                  ),
+                  if (work != null && work.episodes.length > 1)
+                    OutlinedButton(
+                      onPressed: _closing == null && _foreground
+                          ? _showEpisodes
+                          : null,
+                      child: const Text('重新选集'),
+                    ),
+                ],
               ),
             ] else
               const ReeloLoading(),
@@ -939,13 +1137,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     );
   }
 
-  Widget _video(Work work, PlaybackEvent event) {
+  Widget _video(Work work, PlaybackEvent? event) {
+    final loading = event == null;
     final session = _session;
     final colors = Theme.of(context).colorScheme;
     return GestureDetector(
       key: const ValueKey('player-video'),
       behavior: HitTestBehavior.opaque,
-      onTap: _locked
+      onTap: loading || _locked
           ? null
           : () {
               if (_immersive) {
@@ -955,22 +1154,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 _togglePlayback();
               }
             },
-      onDoubleTapDown: _locked
+      onDoubleTapDown: loading || _locked
           ? null
           : (details) => _doubleTapX = details.localPosition.dx,
-      onDoubleTap: _locked
+      onDoubleTap: loading || _locked
           ? null
           : () {
               final fraction = _doubleTapX / _videoWidth;
               if (fraction > 0.33 && fraction < 0.67) {
                 _togglePlayback();
               } else {
-                _jump(fraction < 0.5 ? -15 : 15);
+                _jump(fraction < 0.5 ? -15 : 15, feedback: true);
               }
             },
-      onLongPressStart: _locked ? null : (_) => _setBoost(true),
-      onLongPressEnd: _locked ? null : (_) => _setBoost(false),
-      onLongPressCancel: _locked ? null : () => _setBoost(false),
+      onLongPressStart: loading || _locked ? null : (_) => _setBoost(true),
+      onLongPressEnd: loading || _locked ? null : (_) => _setBoost(false),
+      onLongPressCancel: loading || _locked ? null : () => _setBoost(false),
       onVerticalDragStart: _locked
           ? null
           : (_) {
@@ -980,7 +1179,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       onVerticalDragUpdate: _locked
           ? null
           : (details) {
-              if (_switching || _boosting) return;
+              if (_boosting || _panelOpen || !_foreground) return;
               _swipe.value = (_swipe.value + details.delta.dy / _videoHeight)
                   .clamp(-1.0, 1.0);
             },
@@ -1009,7 +1208,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           ? Stack(
                               fit: StackFit.expand,
                               children: [
-                                Texture(textureId: session.textureId),
+                                Texture(
+                                  key: ValueKey(session.playerId),
+                                  textureId: session.textureId,
+                                ),
                                 if (!session.hasFrame) _episodeCover(work),
                               ],
                             )
@@ -1057,9 +1259,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                     left: 10,
                     child: const _PlaybackBadge('模拟播放预览'),
                   ),
-                if (_boosting) const Center(child: _PlaybackBadge('2× 加速中')),
-                if (_foreground &&
-                    (_awaitingPlayback ||
+                if (_boosting)
+                  const Center(child: _PlaybackBadge('2× 加速中'))
+                else if (_showFrameHint)
+                  const Center(child: _PlaybackBadge('正在加载画面'))
+                else if (_jumpFeedback != null)
+                  Center(child: _PlaybackBadge(_jumpFeedback!))
+                else if (_foreground &&
+                    (loading ||
+                        _awaitingPlayback ||
                         event.status == PlayerStatus.preparing))
                   Center(
                     child: SizedBox.square(
@@ -1090,43 +1298,47 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   );
 
   Episode? _adjacentEpisode(double offset) {
-    if (offset == 0 || _episode == null || _work == null) return null;
-    final episodes = _work!.episodes;
-    final index = episodes.indexOf(_episode!) - offset.sign.toInt();
+    final episodes = _currentWork?.episodes;
+    if (offset == 0 || episodes == null) return null;
+    final current = episodes.indexWhere((item) => item.id == _targetEpisodeId);
+    if (current < 0) return null;
+    final index = current - offset.sign.toInt();
     return index >= 0 && index < episodes.length ? episodes[index] : null;
   }
 
   Future<void> _settleSwipe(double velocity, {bool cancel = false}) async {
-    final attempt = _generation;
     final offset = _swipe.value;
     final fling = velocity.abs() >= 550 && offset.abs() * _videoHeight >= 32;
     final commit =
         !cancel &&
         !_locked &&
         !_boosting &&
-        !_switching &&
+        !_panelOpen &&
+        _foreground &&
         (fling ? velocity.sign == offset.sign : offset.abs() >= .22);
     final next = commit ? _adjacentEpisode(offset) : null;
-    if (!MediaQuery.disableAnimationsOf(context)) {
+    if (next != null) {
+      // Commit on lift. A second swipe may arrive before a slide can finish.
+      _selectEpisode(next);
+      return;
+    }
+    _attempt?.record(commit ? 'swipe.boundary' : 'swipe.cancelled');
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _swipe.value = 0;
+    } else if (offset != 0) {
       try {
         await _swipe
             .animateTo(
-              next == null ? 0 : offset.sign,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
+              0,
+              duration: ReeloMotion.standard,
+              curve: ReeloMotion.enter,
             )
             .orCancel;
       } on TickerCanceled {
         return;
       }
     }
-    if (!_current(attempt)) return;
-    if (next != null && !_locked && !_panelOpen && _foreground) {
-      await _selectEpisode(next);
-    } else {
-      _swipe.value = 0;
-      _scheduleHide();
-    }
+    if (mounted) _scheduleHide();
   }
 
   double _doubleTapX = 0;
@@ -1640,19 +1852,20 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final source = _asset;
     final session = _session;
     final episode = _episode;
-    if (source == null || session == null || episode == null || _switching) {
-      return;
-    }
+    if (source == null || session == null || episode == null) return;
     if (!source.variants.any((variant) => variant.id == requested.id)) return;
-
+    _variantLookup?.cancel();
+    final lookup = _variantLookup = CancellationToken();
     var currentAsset = source;
     var selected = requested;
     final expiry = requested.validUntil;
-    if (expiry != null && !expiry.isAfter(DateTime.now())) {
+    if (expiry != null &&
+        !expiry.isAfter(DateTime.now().add(const Duration(seconds: 5)))) {
       try {
         final refreshed = await ref
             .read(catalogRepositoryProvider)
-            .findAsset(episode.assetId);
+            .findAsset(episode.assetId, cancellation: lookup);
+        if (lookup.isCancelled || session != _session) return;
         if (refreshed == null) throw StateError('媒体地址已失效');
         final freshVariant = refreshed.variants
             .where((variant) => variant.id == requested.id)
@@ -1661,50 +1874,49 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         selected = freshVariant;
         currentAsset = refreshed;
       } catch (_) {
-        _notify('线路已失效，请重试或重新选择剧集');
+        if (!lookup.isCancelled && session == _session) {
+          _notify('线路已失效，请重试或重新选择剧集');
+        }
         return;
       }
     }
-    if (!mounted || session != _session) return;
-    final position = session.position;
-    final wasPlaying =
-        _event?.status == PlayerStatus.playing ||
-        (_completed && ref.read(libraryProvider).autoPlay);
     final persist = _persist;
-    setState(() => _switching = true);
     if (persist != null) {
       try {
         await persist(session.currentEvent);
       } catch (_) {
-        if (mounted) {
-          setState(() => _switching = false);
+        if (mounted && !lookup.isCancelled && session == _session) {
           _showStorageFailure(context);
         }
         return;
       }
     }
-    if (!mounted || session != _session) return;
+    if (!mounted || lookup.isCancelled || session != _session) return;
     _checkpoint = null;
     _fromStart = false;
     await _open(
+      episodeId: episode.id,
       assetOverride: currentAsset.withVariant(selected),
-      resumePosition: position,
-      autoPlay: wasPlaying,
+      resumePosition: session.position,
+      autoPlay: _shouldPlayNext,
     );
   }
 
   Future<void> _showEpisodes() async {
-    final work = _work!;
+    final work = _currentWork;
+    if (work == null || _panelOpen) return;
+    final attempt = _generation;
+    final selectedId = _targetEpisodeId;
     final selected = await _panel<Episode>(
       initialFocus: _episodeFocus,
       (context) => _EpisodeSelection(
         work: work,
-        selectedId: _episode!.id,
+        selectedId: selectedId,
         selectedFocusNode: _episodeFocus,
         onSelect: (episode) => Navigator.of(context).pop(episode),
       ),
     );
-    if (mounted && work == _work && selected != null) _selectEpisode(selected);
+    if (_current(attempt) && selected != null) _selectEpisode(selected);
   }
 
   Future<T?> _panel<T>(WidgetBuilder builder, {FocusNode? initialFocus}) async {
@@ -1926,7 +2138,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
   }
 
-  void _jump(int seconds) {
+  void _jump(int seconds, {bool feedback = false}) {
     final event = _event!;
     if (event.duration <= Duration.zero) return;
     final base = _seekPosition ?? event.position.inMilliseconds;
@@ -1934,6 +2146,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       0,
       event.duration.inMilliseconds,
     );
+    if (feedback) {
+      final time = _formatDuration(Duration(milliseconds: target.round()));
+      _jumpFeedback = '${seconds > 0 ? '+' : ''}$seconds  ·  $time';
+      _jumpTimer?.cancel();
+      _jumpTimer = Timer(const Duration(milliseconds: 900), () {
+        if (mounted) setState(() => _jumpFeedback = null);
+      });
+    }
     _seekTo(target.toDouble());
   }
 
@@ -1972,38 +2192,30 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _scheduleHide();
   }
 
-  void _switchEpisode(int offset) {
-    final episodes = _work!.episodes;
-    final index =
-        episodes.indexWhere((item) => item.id == _episode!.id) + offset;
-    if (index >= 0 && index < episodes.length) _selectEpisode(episodes[index]);
+  bool get _shouldPlayNext {
+    if (!_foreground || _playRequest == null) return false;
+    if (_completed) return ref.read(libraryProvider).autoPlay;
+    return _awaitingPlayback || _event?.status != PlayerStatus.paused;
   }
 
-  Future<void> _selectEpisode(Episode episode) async {
-    if (_switching || _error != null || episode.id == _episode?.id) return;
-    setState(() {
-      _switching = true;
-      _pendingEpisode = episode;
-    });
-    _preloader?.cancelPreparation(keep: episode.assetId);
-    final attempt = ++_generation;
-    final wasPlaying =
-        _event?.status == PlayerStatus.playing ||
-        (_completed && ref.read(libraryProvider).autoPlay);
-    _flushProgress();
-    try {
-      await _closeSession();
-      if (!mounted || attempt != _generation) return;
-      _activeEpisodeId = episode.id;
-      await _open(
-        episodeId: episode.id,
-        resumePosition: Duration.zero,
-        autoPlay: wasPlaying,
-        sessionAlreadyClosed: true,
-      );
-    } catch (_) {
-      if (_current(attempt)) _fail(attempt, '切集失败，请重试');
+  void _switchEpisode(int offset) {
+    final next = _adjacentEpisode(-offset.toDouble());
+    if (next != null) _selectEpisode(next);
+  }
+
+  void _selectEpisode(Episode episode) {
+    if (!_foreground ||
+        episode.workId != widget.workId ||
+        episode.id == _targetEpisodeId) {
+      return;
     }
+    _preloader?.cancelPreparation(keep: episode.assetId);
+    _fromStart = false;
+    _open(
+      episodeId: episode.id,
+      resumePosition: Duration.zero,
+      autoPlay: _shouldPlayNext,
+    );
   }
 
   String _formatDuration(Duration value) {

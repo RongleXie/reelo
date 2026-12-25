@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../core/cancellation_token.dart';
+import '../core/playback_request.dart';
 import '../domain/models.dart';
 import 'catalog_repository.dart';
 import 'catalog_transport_stub.dart'
@@ -234,9 +235,13 @@ class HongguoCatalogRepository
       }
       if (cancellation?.isCancelled == true) return null;
       if (asset != null && preparation.validUntil?.isAfter(_now()) == true) {
+        if (cancellation is PlaybackRequest) {
+          cancellation.record('prefetch.hit');
+        }
         return asset;
       }
     }
+    if (cancellation is PlaybackRequest) cancellation.record('prefetch.miss');
     final demo = await DemoCatalogRepository().findAsset(key);
     if (cancellation?.isCancelled == true) return null;
     if (demo != null) return demo;

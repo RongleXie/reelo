@@ -564,6 +564,90 @@ void main() {
   });
 
   test(
+    'OHOS disposal follows native release even when unsubscribe stalls',
+    () async {
+      const methods = MethodChannel('reelo.player.slow-cancel');
+      const events = EventChannel('reelo.player/events/slow-cancel');
+      const control = MethodChannel('reelo.player/events/slow-cancel');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final cancel = Completer<void>();
+      final release = Completer<void>();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(control, (call) async {
+        calls.add(call.method);
+        if (call.method == 'cancel') await cancel.future;
+        return null;
+      });
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        calls.add(call.method);
+        await release.future;
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(control, null);
+        messenger.setMockMethodCallHandler(methods, null);
+      });
+      final session = OhosPlayerSession(
+        channel: methods,
+        eventChannel: events,
+        playerId: 3,
+        textureId: 13,
+      );
+      await Future<void>.delayed(Duration.zero);
+      final stopped = session.dispose();
+      expect(session.dispose(), same(stopped));
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, ['listen', 'cancel', 'dispose']);
+      expect(session.currentEvent.status, isNot(PlayerStatus.disposed));
+      release.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(session.currentEvent.status, PlayerStatus.disposed);
+      cancel.complete();
+      await stopped;
+    },
+  );
+
+  test(
+    'OHOS propagates the same failed stop to all disposal callers',
+    () async {
+      const methods = MethodChannel('reelo.player.failed-dispose');
+      const events = EventChannel('reelo.player/events/failed-dispose');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final released = <int>[];
+      messenger.setMockStreamHandler(
+        events,
+        MockStreamHandler.inline(onListen: (_, __) {}),
+      );
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        released.add(call.arguments['playerId'] as int);
+        throw PlatformException(code: 'player_stopping');
+      });
+      addTearDown(() {
+        messenger.setMockStreamHandler(events, null);
+        messenger.setMockMethodCallHandler(methods, null);
+      });
+      final session = OhosPlayerSession(
+        channel: methods,
+        eventChannel: events,
+        playerId: 9,
+        textureId: 19,
+      );
+      final failure = throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          'player_stopping',
+        ),
+      );
+      await expectLater(session.dispose(), failure);
+      await expectLater(session.dispose(), failure);
+      expect(released, [9]);
+    },
+  );
+
+  test(
     'OHOS session disposal is idempotent and closes event delivery',
     () async {
       const methodChannel = MethodChannel('reelo.player.dispose-test');

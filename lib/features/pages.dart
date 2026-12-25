@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/cancellation_token.dart';
+import '../core/playback_request.dart';
 import '../core/providers.dart';
 import '../core/router.dart';
 import '../core/theme.dart';

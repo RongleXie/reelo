@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../core/cancellation_token.dart';
+import '../core/playback_request.dart';
 import '../domain/models.dart';
 
 enum PlayerStatus {
@@ -96,9 +97,18 @@ class OhosPlayerBackend implements PlayerBackend {
     }
     int? playerId;
     OhosPlayerSession? session;
+    final trace = cancellation is PlaybackRequest ? cancellation : null;
     try {
+      trace?.record('create.start');
       final created = await _methodChannel.invokeMapMethod<String, dynamic>(
         'create',
+        PlaybackRequest.tracing && trace != null
+            ? {
+                'traceId': trace.traceId,
+                'attempt': trace.attempt,
+                'episodeNumber': trace.episodeNumber,
+              }
+            : null,
       );
       final rawPlayerId = created?['playerId'];
       if (rawPlayerId is int && rawPlayerId > 0) playerId = rawPlayerId;
@@ -109,6 +119,7 @@ class OhosPlayerBackend implements PlayerBackend {
           message: 'OHOS player did not return valid player and texture IDs',
         );
       }
+      trace?.record('create.done', playerId: playerId, textureId: rawTextureId);
       if (cancellation?.isCancelled == true) {
         throw const OperationCancelledException();
       }
@@ -117,6 +128,7 @@ class OhosPlayerBackend implements PlayerBackend {
         eventChannel: _eventChannelFactory(playerId),
         playerId: playerId,
         textureId: rawTextureId,
+        trace: trace,
       );
       await waitForOperation(
         session.open(
@@ -129,8 +141,13 @@ class OhosPlayerBackend implements PlayerBackend {
       if (cancellation?.isCancelled == true) {
         throw const OperationCancelledException();
       }
+      trace?.record('open.done', playerId: playerId);
       return session;
     } catch (_) {
+      trace?.record(
+        trace.isCancelled ? 'open.cancelled' : 'open.failed',
+        playerId: playerId,
+      );
       try {
         if (session != null) {
           await session.dispose();
@@ -155,6 +172,7 @@ class OhosPlayerSession implements PlayerSession {
     required EventChannel eventChannel,
     required this.playerId,
     required this.textureId,
+    this.trace,
   }) : _channel = channel {
     _eventSubscription = eventChannel.receiveBroadcastStream().listen(
       _onNativeEvent,
@@ -167,6 +185,7 @@ class OhosPlayerSession implements PlayerSession {
   final MethodChannel _channel;
   final int playerId;
   final int textureId;
+  final PlaybackRequest? trace;
   final StreamController<PlaybackEvent> _events =
       StreamController<PlaybackEvent>.broadcast();
   late final StreamSubscription<dynamic> _eventSubscription;
@@ -177,6 +196,7 @@ class OhosPlayerSession implements PlayerSession {
   bool _hasFrame = false;
   bool get hasFrame => _hasFrame;
   bool _disposed = false;
+  Future<void>? _disposal;
 
   @override
   Stream<PlaybackEvent> get events => _events.stream;
@@ -249,7 +269,10 @@ class OhosPlayerSession implements PlayerSession {
 
   void _onNativeEvent(dynamic value) {
     if (_disposed || value is! Map) return;
-    if (value['hasFrame'] == true) _hasFrame = true;
+    if (!_hasFrame && value['hasFrame'] == true) {
+      _hasFrame = true;
+      trace?.record('frame.received', playerId: playerId, textureId: textureId);
+    }
     final rawStatus = value['status'];
     if (rawStatus is String) {
       for (final status in PlayerStatus.values) {
@@ -287,19 +310,29 @@ class OhosPlayerSession implements PlayerSession {
   }
 
   @override
-  Future<void> dispose() async {
-    if (_disposed) return;
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() async {
     _disposed = true;
+    trace?.record('dispose.start', playerId: playerId, textureId: textureId);
+    // Start cancellation before the native handler disappears. Only the
+    // release reply can confirm that the old audio track has stopped.
+    unawaited(
+      _eventSubscription.cancel().then<void>(
+        (_) => trace?.record('unsubscribe.done', playerId: playerId),
+        onError: (Object _) =>
+            trace?.record('unsubscribe.failed', playerId: playerId),
+      ),
+    );
     try {
-      // Start detaching the event channel before ArkTS removes its handler.
-      // A delayed unsubscribe acknowledgement must not hold the texture.
-      await Future.wait<void>([
-        _eventSubscription.cancel(),
-        _channel.invokeMethod<void>('dispose', {'playerId': playerId}),
-      ]);
+      await _channel.invokeMethod<void>('dispose', {'playerId': playerId});
+      trace?.record('dispose.done', playerId: playerId);
+    } catch (_) {
+      trace?.record('dispose.failed', playerId: playerId);
+      rethrow;
     } finally {
       _emit(PlayerStatus.disposed);
-      await _events.close();
+      unawaited(_events.close());
     }
   }
 }

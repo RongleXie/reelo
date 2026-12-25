@@ -1,5 +1,7 @@
 import { media } from '@kit.MediaKit';
 import { url } from '@kit.ArkTS';
+import { systemDateTime } from '@kit.BasicServicesKit';
+import hilog from '@ohos.hilog';
 import common from '@ohos.app.ability.common';
 import {
   BinaryMessenger,
@@ -20,6 +22,22 @@ import {
 const METHOD_CHANNEL_NAME: string = 'reelo.player';
 const EVENT_CHANNEL_PREFIX: string = 'reelo.player/events/';
 const DEMO_ASSET_PATH: string = 'assets/demo/reelo-synthetic.mp4';
+
+class PlayerTrace {
+  private readonly prefix: string;
+  private readonly startMs: number = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP);
+
+  constructor(call: MethodCall, playerId: number, textureId: number) {
+    this.prefix = 'traceId=' + Number(call.argument('traceId')) +
+      ' attempt=' + Number(call.argument('attempt')) + ' episodeKey=e' + Number(call.argument('episodeNumber')) +
+      ' playerId=' + playerId + ' textureId=' + textureId;
+  }
+
+  mark(phase: string): void {
+    const elapsedMs = systemDateTime.getUptime(systemDateTime.TimeType.STARTUP) - this.startMs;
+    hilog.info(0x0000, 'ReeloPlayer', '%{public}s', this.prefix + ' phase=' + phase + ' elapsedMs=' + elapsedMs);
+  }
+}
 
 class ReeloPlayerEventHandler implements StreamHandler {
   private sink: EventSink | null = null;
@@ -88,6 +106,8 @@ class ReeloPlayerSession {
   readonly avPlayer: media.AVPlayer;
   readonly eventChannel: EventChannel;
   readonly eventHandler: ReeloPlayerEventHandler;
+  trace: PlayerTrace | null = null;
+  playIssued: boolean = false;
   desiredPlaying: boolean = false;
   readonly speedRequests: SpeedRequest[] = [];
   confirmedSpeed: media.PlaybackSpeed = media.PlaybackSpeed.SPEED_FORWARD_1_00_X;
@@ -123,6 +143,8 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
   private applicationContext: common.Context | null = null;
   private flutterAssets: FlutterAssets | null = null;
   private sessions: Map<number, ReeloPlayerSession> = new Map();
+  // Keep the audio barrier beyond route teardown and removal from sessions.
+  private stopping: Map<number, media.AVPlayer> = new Map();
   private nextPlayerId: number = 0;
 
   getUniqueClassName(): string {
@@ -144,7 +166,9 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     // Start all disposals before dropping the original engine's bindings.
     const playerIds = Array.from(this.sessions.keys());
     for (let index = 0; index < playerIds.length; index++) {
-      this.disposeSession(playerIds[index]);
+      this.disposeSession(playerIds[index]).catch(() => {
+        hilog.warn(0x0000, 'ReeloPlayer', 'detach.cleanup.failed');
+      });
     }
     this.messenger = null;
     this.textureRegistry = null;
@@ -160,7 +184,11 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     try {
       switch (call.method) {
         case 'create':
-          result.success(await this.createSession());
+          if (this.hasPendingAudio()) {
+            result.error('player_stopping', 'Previous player has not stopped', null);
+            return;
+          }
+          result.success(await this.createSession(call));
           return;
         case 'open':
           await this.openSession(call);
@@ -182,8 +210,13 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
           result.success(null);
           return;
         case 'dispose':
-          await this.disposeSession(this.readPlayerId(call));
-          result.success(null);
+          try {
+            await this.disposeSession(this.readPlayerId(call));
+            result.success(null);
+          } catch (_error) {
+            result.error(this.hasPendingAudio() ? 'player_stopping' : 'release_failed',
+              'Player cleanup failed', null);
+          }
           return;
         default:
           result.notImplemented();
@@ -210,7 +243,16 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     return session;
   }
 
-  private async createSession(): Promise<Record<string, number>> {
+  private hasPendingAudio(): boolean {
+    this.stopping.forEach((player: media.AVPlayer, id: number) => {
+      if (player.state === 'released' || player.state === 'stopped' || player.state === 'idle') {
+        this.stopping.delete(id);
+      }
+    });
+    return this.stopping.size > 0;
+  }
+
+  private async createSession(call: MethodCall): Promise<Record<string, number>> {
     const registry = this.textureRegistry;
     const messenger = this.messenger;
     const attachment = this.methodChannel;
@@ -222,7 +264,12 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     const surfaceEntry = registry.registerTexture(registry.getTextureId());
     let avPlayer: media.AVPlayer | null = null;
     let eventChannel: EventChannel | null = null;
+    let trace: PlayerTrace | null = null;
     try {
+      if (call.args instanceof Map && Number(call.argument('traceId')) > 0) {
+        trace = new PlayerTrace(call, playerId, surfaceEntry.getTextureId());
+        trace.mark('texture.registered');
+      }
       if (surfaceEntry.getSurfaceId() <= 0) {
         throw new Error('Reelo video surface is unavailable');
       }
@@ -244,6 +291,8 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
         eventChannel,
         eventHandler
       );
+      session.trace = trace;
+      trace?.mark('created');
       this.wirePlayerEvents(session);
       this.sessions.set(playerId, session);
       return { 'playerId': playerId, 'textureId': session.textureId };
@@ -252,9 +301,15 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
         eventChannel?.setStreamHandler(null);
       } finally {
         try {
-          if (avPlayer !== null) await avPlayer.release();
+          if (avPlayer !== null) {
+            await avPlayer.release();
+            trace?.mark('create.cleanup.released');
+          }
+        } catch (_error) {
+          hilog.warn(0x0000, 'ReeloPlayer', 'create.cleanup.failed');
         } finally {
           registry.unregisterTexture(surfaceEntry.getTextureId());
+          trace?.mark('texture.unregistered');
         }
       }
       throw new Error(String(error));
@@ -326,6 +381,7 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
         return;
       }
       if (state === 'prepared') {
+        session.trace?.mark('prepared');
         try {
           session.durationMs = Math.max(0, Math.trunc(player.duration));
           session.positionMs = Math.max(0, Math.trunc(player.currentTime));
@@ -351,6 +407,7 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
           return;
         }
         session.status = 'playing';
+        session.trace?.mark('playing');
       } else if (state === 'paused') {
         session.status = 'paused';
       } else if (state === 'completed') {
@@ -380,6 +437,7 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     player.on('startRenderFrame', () => {
       if (session.disposed || session.status === 'error' || session.hasFrame) return;
       session.hasFrame = true;
+      session.trace?.mark('startRenderFrame');
       this.emit(session);
     });
 
@@ -518,10 +576,15 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
 
   private async playSession(playerId: number): Promise<void> {
     const session = this.requireSession(playerId);
+    if (this.hasPendingAudio() || Array.from(this.sessions.values()).some((other: ReeloPlayerSession) =>
+      other !== session && (other.desiredPlaying || other.avPlayer.state === 'playing'))) {
+      throw new Error('Previous player has not stopped');
+    }
     session.desiredPlaying = true;
     if (session.avPlayer.state === 'prepared' ||
       session.avPlayer.state === 'paused' ||
       session.avPlayer.state === 'completed') {
+      session.playIssued = true;
       await session.avPlayer.play();
     }
   }
@@ -587,6 +650,20 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
     const registry = this.textureRegistry;
     const context = this.applicationContext;
     session.disposed = true;
+    session.desiredPlaying = false;
+    session.trace?.mark('release.start');
+    const player = session.avPlayer;
+    if (session.playIssued) {
+      this.stopping.set(playerId, player);
+      try {
+        if (player.state === 'playing' || player.state === 'paused' ||
+          player.state === 'prepared' || player.state === 'completed') {
+          player.setVolume(0);
+        }
+      } catch (_error) {
+        session.trace?.mark('mute.failed');
+      }
+    }
     this.cancelSeeks(session, new Error('Player disposed'));
     this.cancelSpeedRequests(session, new Error('Player disposed'));
     session.eventHandler.clear();
@@ -604,22 +681,50 @@ export class ReeloAvPlayerPlugin implements FlutterPlugin, MethodCallHandler {
       // The player may have detached during teardown.
     }
 
+    let released = false;
     try {
-      await session.avPlayer.release();
-    } catch (_error) {
-      // Release failures must not keep the file descriptor or texture alive.
-    }
-    try {
-      const resourcePath = session.assetResourcePath;
-      if (resourcePath !== null && context !== null) {
-        try {
-          await context.resourceManager.closeRawFd(resourcePath);
-        } catch (_error) {
-          // The resource manager may already have closed the descriptor.
+      try {
+        await player.release();
+        released = true;
+        this.stopping.delete(playerId);
+        session.trace?.mark('release.done');
+      } catch (_error) {
+        hilog.warn(0x0000, 'ReeloPlayer', 'release.failed');
+        session.trace?.mark('release.failed');
+        // A volume command is not an acknowledgement. Only a confirmed
+        // stop/reset can lift the barrier if release itself failed.
+        if (session.playIssued) {
+          if (player.state === 'error') {
+            await player.reset();
+          } else if (player.state === 'playing' || player.state === 'paused' ||
+            player.state === 'prepared' || player.state === 'completed') {
+            await player.stop();
+          } else if (player.state !== 'released' && player.state !== 'stopped' && player.state !== 'idle') {
+            throw new Error('Audio stop unconfirmed');
+          }
+          this.stopping.delete(playerId);
+          session.trace?.mark('audio.stopped');
         }
       }
     } finally {
-      registry?.unregisterTexture(session.textureId);
+      try {
+        const resourcePath = session.assetResourcePath;
+        if (resourcePath !== null && context !== null) {
+          await context.resourceManager.closeRawFd(resourcePath);
+        }
+      } catch (_error) {
+        session.trace?.mark('descriptor.close.failed');
+      } finally {
+        try {
+          if (registry === null) throw new Error('Missing texture registry');
+          registry.unregisterTexture(session.textureId);
+          session.trace?.mark('texture.unregistered');
+        } catch (_error) {
+          hilog.warn(0x0000, 'ReeloPlayer', 'texture.unregister.failed');
+          throw new Error('Texture cleanup failed');
+        }
+      }
     }
+    if (!released) throw new Error('Player release failed');
   }
 }
