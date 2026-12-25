@@ -495,9 +495,6 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final backdrop = wide
                 ? current.wideAsset ?? current.featureAsset
                 : null;
-            final ambient = !wide
-                ? current.featureAsset ?? current.posterAsset
-                : null;
             final info = AnimatedSwitcher(
               duration: motion ? ReeloMotion.standard : Duration.zero,
               switchInCurve: ReeloMotion.enter,
@@ -600,6 +597,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final panel = Color.lerp(const Color(0xFF111117), tint, .10)!;
             final padding = wide ? 32.0 : 16.0;
             if (!wide) {
+              final ambient = current.featureAsset ?? current.posterAsset;
               final foregroundWidth = (constraints.maxWidth * .50).clamp(
                 144.0,
                 192.0,
@@ -630,7 +628,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                       child: Stack(
                         children: [
                           Positioned.fill(child: ColoredBox(color: panel)),
-                          if (ambient != null)
+                          if (ambient != null ||
+                              (current.posterUrl?.isNotEmpty ?? false))
                             Positioned.fill(
                               child: AnimatedSwitcher(
                                 duration: motion
@@ -650,7 +649,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                     child: _WorkImage(
                                       work: current,
                                       asset: ambient,
-                                      alignment: Alignment.center,
+                                      showLoadingIndicator: false,
                                     ),
                                   ),
                                 ),
@@ -995,17 +994,20 @@ class _FeaturedCopy extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               );
-              final bar = ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  minHeight: 3,
-                  value: progressFraction,
-                  backgroundColor: Colors.white.withValues(alpha: .18),
-                  valueColor: AlwaysStoppedAnimation(
-                    Color.lerp(tint, accent, .72),
+              final bar = Semantics(
+                container: true,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: progressFraction,
+                    backgroundColor: Colors.white.withValues(alpha: .18),
+                    valueColor: AlwaysStoppedAnimation(
+                      Color.lerp(tint, accent, .72),
+                    ),
+                    semanticsLabel: '观看进度',
+                    semanticsValue: '${(progressFraction * 100).round()}%',
                   ),
-                  semanticsLabel: '观看进度',
-                  semanticsValue: '${(progressFraction * 100).round()}%',
                 ),
               );
               if (wide) {

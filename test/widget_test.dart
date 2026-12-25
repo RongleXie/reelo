@@ -72,6 +72,7 @@ void main() {
       container.read(routerProvider).push<void>('/detail/summer-letter'),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
 
     final detailPage = find.byType(DetailPage);
     expect(detailPage, findsOneWidget);
@@ -111,6 +112,7 @@ void main() {
       container.read(routerProvider).push<void>('/detail/summer-letter'),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
 
     final detailPage = find.byType(DetailPage);
     expect(detailPage, findsOneWidget);

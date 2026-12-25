@@ -315,6 +315,32 @@ void main() {
     },
   );
 
+  testWidgets('recent viewing fits long times at double text scale', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final container = await _openHome(tester, size: const Size(320, 700));
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'rain-echo',
+          episodeId: 'rain-echo-01',
+          position: const Duration(minutes: 32, seconds: 12),
+          duration: const Duration(minutes: 48, seconds: 30),
+        );
+    await tester.pumpAndSettle();
+    final elapsed = find.text('32:12 / 48:30');
+    await tester.ensureVisible(elapsed);
+    await tester.pumpAndSettle();
+    expect(elapsed, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    container.read(routerProvider).go('/profile');
+    await tester.pumpAndSettle();
+    expect(elapsed, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'shelves use supported genres, deduplicate and navigate to their category',
     (tester) async {

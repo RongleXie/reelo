@@ -1137,17 +1137,11 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
           );
         }).toList();
         if (widget.compact) {
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final historyHeight = (110 + (scale - 1).clamp(0.0, 1.0) * 64)
-              .toDouble();
-          return SizedBox(
-            height: historyHeight,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: cards.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) => cards[index],
-            ),
+          // The home and profile rails contain at most four items. Size the
+          // row to its tallest card, including wrapping timestamps at 2x text.
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 12, children: cards),
           );
         }
         return Wrap(
@@ -2990,12 +2984,14 @@ class _WorkImage extends StatelessWidget {
     this.asset,
     this.alignment = Alignment.center,
     this.showFallbackTitle = false,
+    this.showLoadingIndicator = true,
   });
 
   final Work work;
   final String? asset;
   final Alignment alignment;
   final bool showFallbackTitle;
+  final bool showLoadingIndicator;
 
   @override
   Widget build(BuildContext context) {
@@ -3043,27 +3039,29 @@ class _WorkImage extends StatelessWidget {
         fit: BoxFit.cover,
         alignment: alignment,
         excludeFromSemantics: true,
-        loadingBuilder: (context, child, progress) => progress == null
-            ? child
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  fallback,
-                  Center(
-                    child: SizedBox(
-                      width: 19,
-                      height: 19,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        value: progress.expectedTotalBytes == null
-                            ? null
-                            : progress.cumulativeBytesLoaded /
-                                  progress.expectedTotalBytes!,
-                      ),
+        loadingBuilder: !showLoadingIndicator
+            ? null
+            : (context, child, progress) => progress == null
+                  ? child
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        fallback,
+                        Center(
+                          child: SizedBox(
+                            width: 19,
+                            height: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              value: progress.expectedTotalBytes == null
+                                  ? null
+                                  : progress.cumulativeBytesLoaded /
+                                        progress.expectedTotalBytes!,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
         errorBuilder: (_, error, stackTrace) => fallback,
       );
     }
