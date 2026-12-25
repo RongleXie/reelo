@@ -52,9 +52,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.television &&
-        (oldWidget.television != widget.television ||
-            oldWidget.location != widget.location)) {
+    // Popping a detail or player route restores its originating content control.
+    if (!oldWidget.television ||
+        (oldWidget.location != widget.location &&
+            _navigationNodes.containsKey(oldWidget.location))) {
       _focusDestination();
     }
   }
