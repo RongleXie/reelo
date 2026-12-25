@@ -52,9 +52,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   @override
   void didUpdateWidget(AppShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!oldWidget.television ||
-        (oldWidget.location != widget.location &&
-            _navigationNodes.containsKey(oldWidget.location))) {
+    if (widget.television &&
+        (oldWidget.television != widget.television ||
+            oldWidget.location != widget.location)) {
       _focusDestination();
     }
   }
@@ -101,15 +101,12 @@ class _AppShellState extends ConsumerState<AppShell> {
             switchOutCurve: ReeloMotion.exit,
             layoutBuilder: (currentChild, _) =>
                 currentChild ?? const SizedBox.shrink(),
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.018),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
+            transitionBuilder: (child, animation) => SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.018),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
             ),
             child: KeyedSubtree(key: ValueKey(location), child: child),
           )
@@ -197,7 +194,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                             left: 0,
                             right: 0,
                             bottom: 0,
-                            height: 124,
+                            height: 108,
                             child: IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
@@ -206,7 +203,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     end: Alignment.bottomCenter,
                                     colors: [
                                       surface.withValues(alpha: 0),
-                                      surface.withValues(alpha: 0.94),
+                                      surface.withValues(alpha: 0.88),
                                     ],
                                   ),
                                 ),
@@ -217,10 +214,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                           Align(
                             alignment: Alignment.bottomCenter,
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(18, 8, 18, 10),
+                              padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
-                                  maxWidth: 430,
+                                  maxWidth: 390,
                                 ),
                                 child: AnimatedContainer(
                                   duration:
@@ -232,10 +229,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     boxShadow: [
                                       BoxShadow(
                                         color: tint.withValues(
-                                          alpha: dark ? 0.16 : 0.09,
+                                          alpha: dark ? 0.09 : 0.05,
                                         ),
-                                        blurRadius: 24,
-                                        offset: const Offset(0, 10),
+                                        blurRadius: 22,
+                                        offset: const Offset(0, 8),
                                       ),
                                     ],
                                   ),
@@ -243,8 +240,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     borderRadius: BorderRadius.circular(32),
                                     child: BackdropFilter(
                                       filter: ImageFilter.blur(
-                                        sigmaX: 20,
-                                        sigmaY: 20,
+                                        sigmaX: 16,
+                                        sigmaY: 16,
                                       ),
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
@@ -257,13 +254,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             end: Alignment.bottomRight,
                                             colors: [
                                               (dark
-                                                      ? const Color(0xFF2A2D35)
+                                                      ? const Color(0xFF292C35)
                                                       : Colors.white)
-                                                  .withValues(alpha: .84),
+                                                  .withValues(alpha: .94),
                                               (dark
                                                       ? const Color(0xFF15171D)
                                                       : const Color(0xFFF8F8FA))
-                                                  .withValues(alpha: .90),
+                                                  .withValues(alpha: .97),
                                             ],
                                           ),
                                           borderRadius: BorderRadius.circular(
@@ -271,18 +268,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           ),
                                           border: Border.all(
                                             color: Colors.white.withValues(
-                                              alpha: 0.09,
+                                              alpha: 0.12,
                                             ),
                                           ),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.white.withValues(
-                                                alpha: dark ? .035 : .24,
-                                              ),
-                                              blurRadius: 2,
-                                              offset: const Offset(0, -1),
-                                            ),
-                                          ],
                                         ),
                                         child: navigation,
                                       ),
@@ -541,9 +529,11 @@ class _NavigationButton extends StatelessWidget {
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.focused)) {
-              return reeloAccent.withValues(alpha: .33);
+              return colors.primary.withValues(alpha: .33);
             }
-            return selected ? colors.onSurface.withValues(alpha: 0.065) : null;
+            return television && selected
+                ? colors.onSurface.withValues(alpha: 0.065)
+                : null;
           }),
           side: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.focused)
@@ -558,12 +548,12 @@ class _NavigationButton extends StatelessWidget {
                     ? Duration.zero
                     : const Duration(milliseconds: 220),
                 padding: EdgeInsets.symmetric(
-                  horizontal: selected ? 10 : 8,
+                  horizontal: selected ? 8 : 7,
                   vertical: 2,
                 ),
                 decoration: selected
                     ? BoxDecoration(
-                        color: reeloAccent.withValues(alpha: .13),
+                        color: colors.primary.withValues(alpha: .13),
                         borderRadius: BorderRadius.circular(20),
                       )
                     : null,
@@ -571,15 +561,15 @@ class _NavigationButton extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     AnimatedScale(
-                      scale: selected ? 1.08 : 1,
+                      scale: selected ? 1.04 : 1,
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
                           : const Duration(milliseconds: 220),
                       curve: ReeloMotion.emphasis,
                       child: Icon(
                         icon,
-                        color: selected ? reeloAccent : null,
-                        size: 21,
+                        color: selected ? colors.primary : null,
+                        size: 20,
                       ),
                     ),
                     const SizedBox(height: 2),

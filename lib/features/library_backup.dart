@@ -39,18 +39,24 @@ class _LibraryBackupTileState extends ConsumerState<LibraryBackupTile> {
   }
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: const Icon(Icons.backup_outlined),
-    title: const Text('完整备份与恢复'),
-    subtitle: const Text('包含收藏、追剧、历史、搜索和播放偏好'),
-    trailing: _busy
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : const Icon(Icons.chevron_right_rounded),
-    onTap: _busy ? null : _open,
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return ListTile(
+      focusColor: colors.primary.withValues(alpha: .10),
+      hoverColor: colors.primary.withValues(alpha: .06),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      leading: const Icon(Icons.backup_outlined),
+      title: const Text('完整备份与恢复'),
+      subtitle: const Text('包含收藏、追剧、历史、搜索和播放偏好'),
+      trailing: _busy
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.chevron_right_rounded),
+      onTap: _busy ? null : _open,
+    );
+  }
 }
 
 class _BackupDialog extends ConsumerStatefulWidget {

@@ -305,7 +305,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           !_fromStart &&
           saved != null &&
           saved.episodeId == episode.id &&
-          saved.fraction < 1) {
+          !saved.isComplete) {
         targetPosition = saved.position;
       }
       if (targetPosition != null) {
@@ -515,6 +515,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final work = _work;
     final episode = _episode;
     final event = _event;
@@ -530,9 +531,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             fit: StackFit.expand,
             children: [
               _episodeCover(preview),
-              const Center(
-                child: CircularProgressIndicator(color: reeloAccent),
-              ),
+              Center(child: CircularProgressIndicator(color: colors.primary)),
               if (_pendingEpisode != null)
                 Align(
                   alignment: Alignment.bottomCenter,
@@ -557,6 +556,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         );
       }
       return ReeloPage(
+        bottomPadding: 28,
         child: Column(
           children: [
             _PageBack(fallback: '/detail/${widget.workId}'),
@@ -623,7 +623,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           onPressed: () => _toggleFavorite(work.id),
           icon: Icon(
             favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-            color: favorite ? reeloAccent : null,
+            color: favorite ? colors.primary : null,
           ),
         ),
         IconButton(
@@ -698,7 +698,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       ? '已看完当前公开剧集'
                       : '全剧已看完')
                 : '本集已播完',
-            style: const TextStyle(color: reeloAccent),
+            style: TextStyle(color: colors.primary),
           ),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -722,7 +722,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               onPressed: _awaitingPlayback || _pauseDeadline != null
                   ? null
                   : _togglePlayback,
-              color: _immersive ? Colors.white : reeloAccent,
+              color: _immersive ? Colors.white : colors.primary,
               icon: Icon(
                 playing
                     ? Icons.pause_circle_filled_rounded
@@ -811,20 +811,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: Colors.black,
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: .12),
+                        color: Colors.white.withValues(alpha: .08),
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: .35),
-                          blurRadius: 26,
-                          offset: const Offset(0, 14),
-                        ),
-                      ],
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(17),
+                      borderRadius: BorderRadius.circular(13),
                       child: video,
                     ),
                   ),
@@ -838,10 +831,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       color: Theme.of(context)
                           .colorScheme
                           .surfaceContainerHighest
-                          .withValues(alpha: .48),
+                          .withValues(alpha: .28),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: .06),
+                        color: Colors.white.withValues(alpha: .05),
                       ),
                     ),
                     child: Padding(
@@ -854,10 +847,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                     decoration: BoxDecoration(
                       color: Theme.of(
                         context,
-                      ).colorScheme.surface.withValues(alpha: .76),
-                      borderRadius: BorderRadius.circular(20),
+                      ).colorScheme.surface.withValues(alpha: .48),
+                      borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: .06),
+                        color: Colors.white.withValues(alpha: .05),
                       ),
                     ),
                     child: Padding(
@@ -948,6 +941,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Widget _video(Work work, PlaybackEvent event) {
     final session = _session;
+    final colors = Theme.of(context).colorScheme;
     return GestureDetector(
       key: const ValueKey('player-video'),
       behavior: HitTestBehavior.opaque,
@@ -1067,12 +1061,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 if (_foreground &&
                     (_awaitingPlayback ||
                         event.status == PlayerStatus.preparing))
-                  const Center(
+                  Center(
                     child: SizedBox.square(
                       dimension: 32,
                       child: CircularProgressIndicator(
                         strokeWidth: 3,
-                        color: reeloAccent,
+                        color: colors.primary,
                         backgroundColor: Colors.black38,
                       ),
                     ),
@@ -1738,15 +1732,12 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
             curve: ReeloMotion.enter,
             reverseCurve: ReeloMotion.exit,
           );
-          return FadeTransition(
-            opacity: curve,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: side ? const Offset(0.08, 0) : const Offset(0, 0.08),
-                end: Offset.zero,
-              ).animate(curve),
-              child: child,
-            ),
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: side ? const Offset(0.08, 0) : const Offset(0, 0.08),
+              end: Offset.zero,
+            ).animate(curve),
+            child: child,
           );
         },
         pageBuilder: (context, animation, secondaryAnimation) {
@@ -1768,7 +1759,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               alignment: side ? Alignment.centerRight : Alignment.bottomCenter,
               child: Material(
                 color: Theme.of(context).colorScheme.surface,
-                borderRadius: radius,
+                shape: RoundedRectangleBorder(
+                  borderRadius: radius,
+                  side: BorderSide(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: .72),
+                  ),
+                ),
                 clipBehavior: Clip.antiAlias,
                 child: Container(
                   width: side ? 360 : 540,

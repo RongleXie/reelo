@@ -969,6 +969,56 @@ void main() {
     expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
   });
 
+  testWidgets('episode panel slides over an opaque surface without fading', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    await tester.tap(find.byTooltip('选集'));
+    await tester.pump();
+
+    final heading = find.text('选集');
+    expect(heading, findsOneWidget);
+    expect(
+      find.ancestor(of: heading, matching: find.byType(FadeTransition)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: heading, matching: find.byType(SlideTransition)),
+      findsOneWidget,
+    );
+
+    final surface = Theme.of(tester.element(heading)).colorScheme.surface;
+    final panel = find.ancestor(
+      of: heading,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Material && widget.color == surface,
+      ),
+    );
+    expect(panel, findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('episode panel skips its slide with reduced motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    await tester.tap(find.byTooltip('选集'));
+    await tester.pump();
+
+    final heading = find.text('选集');
+    expect(heading, findsOneWidget);
+    expect(
+      find.ancestor(of: heading, matching: find.byType(SlideTransition)),
+      findsNothing,
+    );
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('manual episode choice wins over a deferred autoplay', (
     tester,
   ) async {

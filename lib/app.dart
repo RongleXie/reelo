@@ -55,7 +55,7 @@ class _StartupRevealState extends State<_StartupReveal>
       curve: ReeloMotion.enter,
     );
     _fade = Tween<double>(begin: 1, end: 0).animate(curve);
-    _scale = Tween<double>(begin: 1, end: 1.04).animate(curve);
+    _scale = Tween<double>(begin: 1, end: 1.015).animate(curve);
   }
 
   @override
@@ -69,6 +69,9 @@ class _StartupRevealState extends State<_StartupReveal>
     final reducedMotion =
         widget.television || MediaQuery.disableAnimationsOf(context);
     if (reducedMotion) return widget.child;
+    final theme = Theme.of(context);
+    final surface = theme.scaffoldBackgroundColor;
+    final ink = theme.colorScheme.onSurface;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -76,61 +79,32 @@ class _StartupRevealState extends State<_StartupReveal>
         IgnorePointer(
           child: FadeTransition(
             opacity: _fade,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(
-                  center: Alignment(0, -0.18),
-                  radius: 1.08,
-                  colors: [Color(0xFF2A1825), reeloBackground],
-                ),
-              ),
+            child: ColoredBox(
+              color: surface,
               child: Center(
                 child: ScaleTransition(
                   scale: _scale,
-                  child: Column(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: reeloAccent.withValues(alpha: .14),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: reeloAccent.withValues(alpha: .48),
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: reeloAccent.withValues(alpha: .18),
-                              blurRadius: 28,
-                              spreadRadius: 2,
-                            ),
-                          ],
-                        ),
-                        child: const Padding(
-                          padding: EdgeInsets.all(18),
-                          child: Icon(
-                            Icons.movie_filter_rounded,
-                            color: reeloAccent,
-                            size: 34,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      const Text(
+                      Text(
                         'Reelo',
                         style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
+                          color: ink,
+                          fontSize: 30,
+                          height: 1.05,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -1.5,
                         ),
                       ),
-                      const SizedBox(height: 8),
                       Container(
-                        width: 42,
-                        height: 3,
-                        decoration: BoxDecoration(
+                        width: 6,
+                        height: 6,
+                        margin: const EdgeInsets.only(left: 3, bottom: 4),
+                        decoration: const BoxDecoration(
                           color: reeloAccent,
-                          borderRadius: BorderRadius.circular(999),
+                          shape: BoxShape.circle,
                         ),
                       ),
                     ],

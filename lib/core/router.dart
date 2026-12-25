@@ -44,7 +44,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/library',
             pageBuilder: (context, state) => NoTransitionPage<void>(
               child: LibraryPage(
-                history: state.uri.queryParameters['tab'] == 'history',
+                tab: switch (state.uri.queryParameters['tab']) {
+                  'history' => 1,
+                  'followed' => 2,
+                  _ => 0,
+                },
               ),
             ),
           ),
@@ -73,8 +77,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                       curve: ReeloMotion.enter,
                       reverseCurve: ReeloMotion.exit,
                     );
-                    return FadeTransition(
-                      opacity: curve,
+                    return ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor,
                       child: SlideTransition(
                         position: Tween<Offset>(
                           begin: const Offset(0, .018),

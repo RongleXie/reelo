@@ -60,6 +60,27 @@ Future<ProviderContainer> _openHome(
 }
 
 void main() {
+  testWidgets('mobile feature keeps large text below the poster', (
+    tester,
+  ) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _openHome(
+      tester,
+      saved: 'summer-letter-02',
+      size: const Size(320, 700),
+    );
+    final poster = tester.getRect(
+      find.byKey(const ValueKey('summer-letter-mobile')),
+    );
+    expect(tester.getTopLeft(find.text('本期主推')).dy, greaterThan(poster.bottom));
+    expect(
+      tester.getTopLeft(find.text('续看第 2 集')).dy,
+      greaterThan(tester.getBottomLeft(find.text('已看到 47%')).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'swiping updates the featured work, shelf exclusions and dock tint',
     (tester) async {
@@ -203,12 +224,60 @@ void main() {
 
   testWidgets('one tap resumes the exact saved episode', (tester) async {
     await _openHome(tester, saved: 'summer-letter-02');
+    expect(
+      find.descendant(
+        of: find.bySubtype<FilledButton>(),
+        matching: find.byIcon(Icons.play_arrow_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.replay_rounded), findsNothing);
     await tester.tap(find.text('续看第 2 集'));
     await tester.pumpAndSettle();
     final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
     expect(player.workId, 'summer-letter');
     expect(player.episodeId, 'summer-letter-02');
     expect(find.text('模拟播放预览'), findsOneWidget);
+  });
+
+  testWidgets('completed progress offers replay instead of resume', (
+    tester,
+  ) async {
+    final container = await _openHome(tester);
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'summer-letter',
+          episodeId: 'summer-letter-02',
+          position: const Duration(seconds: 45),
+          duration: const Duration(seconds: 45),
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.text('重看第 2 集'), findsOneWidget);
+    expect(find.text('续看第 2 集'), findsNothing);
+    final replayButtonIcon = find.descendant(
+      of: find.bySubtype<FilledButton>(),
+      matching: find.byIcon(Icons.replay_rounded),
+    );
+    expect(replayButtonIcon, findsOneWidget);
+
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('重看第 2 集'), findsOneWidget);
+    expect(replayButtonIcon, findsOneWidget);
+
+    container.read(routerProvider).go('/library?tab=history');
+    await tester.pumpAndSettle();
+    expect(find.text('已看完第 2 集'), findsOneWidget);
+    expect(find.byIcon(Icons.replay_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.replay_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PlayerPage>(find.byType(PlayerPage)).episodeId,
+      'summer-letter-02',
+    );
+    expect(tester.widget<Slider>(find.byType(Slider)).value, lessThan(2000));
   });
 
   testWidgets(
@@ -220,6 +289,7 @@ void main() {
         savedWorkId: 'rain-echo',
       );
       final router = container.read(routerProvider);
+      expect(find.byIcon(Icons.playlist_play_rounded), findsOneWidget);
       await tester.tap(find.text('原集已失效，重新选集'));
       await tester.pumpAndSettle();
       expect(

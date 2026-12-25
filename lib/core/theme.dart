@@ -78,7 +78,7 @@ final reeloTheme = ThemeData(
     style: FilledButton.styleFrom(
       minimumSize: const Size(44, 46),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: const StadiumBorder(),
     ),
   ),
   outlinedButtonTheme: OutlinedButtonThemeData(
@@ -86,7 +86,7 @@ final reeloTheme = ThemeData(
       minimumSize: const Size(44, 46),
       foregroundColor: const Color(0xFFE8E9ED),
       side: const BorderSide(color: Color(0xFF353941)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: const StadiumBorder(),
     ),
   ),
   textButtonTheme: TextButtonThemeData(
@@ -125,6 +125,37 @@ final reeloTheme = ThemeData(
       borderRadius: BorderRadius.all(Radius.circular(18)),
       side: BorderSide(color: Color(0x142F3540)),
     ),
+  ),
+  dialogTheme: DialogThemeData(
+    backgroundColor: reeloSurface,
+    surfaceTintColor: Colors.transparent,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(24),
+      side: const BorderSide(color: Color(0x24353A45)),
+    ),
+    titleTextStyle: const TextStyle(
+      color: reeloInk,
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+    ),
+    contentTextStyle: const TextStyle(
+      color: reeloMuted,
+      fontSize: 14,
+      height: 1.55,
+    ),
+  ),
+  snackBarTheme: SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: reeloSurfaceRaised,
+    contentTextStyle: const TextStyle(
+      color: reeloInk,
+      fontSize: 13,
+      height: 1.4,
+    ),
+    actionTextColor: reeloAccent,
+    elevation: 0,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
   ),
   dividerColor: const Color(0xFF252931),
   inputDecorationTheme: InputDecorationTheme(
@@ -174,16 +205,98 @@ final reeloLightTheme = ThemeData(
   progressIndicatorTheme: const ProgressIndicatorThemeData(
     linearTrackColor: Color(0xFFECEAF0),
   ),
+  sliderTheme: const SliderThemeData(
+    trackHeight: 3,
+    activeTrackColor: Color(0xFFCB1E4A),
+    inactiveTrackColor: Color(0xFFE0DDE5),
+    thumbColor: Colors.white,
+    thumbShape: RoundSliderThumbShape(enabledThumbRadius: 5),
+    overlayShape: RoundSliderOverlayShape(overlayRadius: 18),
+  ),
   textTheme: reeloTheme.textTheme.apply(
     bodyColor: const Color(0xFF191721),
     displayColor: const Color(0xFF191721),
   ),
   filledButtonTheme: reeloTheme.filledButtonTheme,
+  outlinedButtonTheme: OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size(44, 46),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+      foregroundColor: const Color(0xFF171520),
+      side: const BorderSide(color: Color(0xFFD4D0DA)),
+      shape: const StadiumBorder(),
+    ),
+  ),
+  textButtonTheme: TextButtonThemeData(
+    style: TextButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      foregroundColor: const Color(0xFF171520),
+    ),
+  ),
+  iconButtonTheme: IconButtonThemeData(
+    style: IconButton.styleFrom(
+      minimumSize: const Size(44, 44),
+      foregroundColor: const Color(0xFF171520),
+    ),
+  ),
+  cardTheme: CardThemeData(
+    color: Colors.white,
+    elevation: 0,
+    margin: EdgeInsets.zero,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: const BorderSide(color: Color(0xFFE6E4EB)),
+    ),
+  ),
+  dialogTheme: DialogThemeData(
+    backgroundColor: Colors.white,
+    surfaceTintColor: Colors.transparent,
+    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(24),
+      side: const BorderSide(color: Color(0xFFE2DFE8)),
+    ),
+    titleTextStyle: const TextStyle(
+      color: Color(0xFF171520),
+      fontSize: 20,
+      fontWeight: FontWeight.w800,
+    ),
+    contentTextStyle: const TextStyle(
+      color: Color(0xFF615D69),
+      fontSize: 14,
+      height: 1.55,
+    ),
+  ),
+  snackBarTheme: const SnackBarThemeData(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: Color(0xFF2A2730),
+    contentTextStyle: TextStyle(color: Colors.white, fontSize: 13, height: 1.4),
+    actionTextColor: Color(0xFFCB1E4A),
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(14)),
+    ),
+  ),
+  chipTheme: const ChipThemeData(
+    backgroundColor: Color(0xFFF0EEF3),
+    selectedColor: Color(0xFFF8DDE5),
+    side: BorderSide(color: Color(0xFFE0DCE4)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(10)),
+    ),
+    labelStyle: TextStyle(fontSize: 12, color: Color(0xFF171520)),
+    secondaryLabelStyle: TextStyle(fontSize: 12, color: Color(0xFF171520)),
+    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+  ),
   inputDecorationTheme: reeloTheme.inputDecorationTheme.copyWith(
     fillColor: Colors.white,
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
       borderSide: const BorderSide(color: Color(0xFFE6E4EB)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: Color(0xFFCB1E4A)),
     ),
     hintStyle: const TextStyle(color: Color(0xFF6B6675)),
   ),

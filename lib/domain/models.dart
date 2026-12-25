@@ -137,6 +137,8 @@ class WatchProgress {
   final Duration duration;
   final DateTime updatedAt;
 
+  bool get isComplete => fraction >= 1;
+
   double get fraction {
     if (duration.inMilliseconds <= 0) return 0;
     return (position.inMilliseconds / duration.inMilliseconds).clamp(0, 1);

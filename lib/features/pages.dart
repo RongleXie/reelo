@@ -270,12 +270,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             decoration: BoxDecoration(
               color: Theme.of(
                 context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: .72),
+              ).colorScheme.surfaceContainerHighest.withValues(alpha: .48),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
                 color: Theme.of(
                   context,
-                ).colorScheme.outlineVariant.withValues(alpha: .55),
+                ).colorScheme.outlineVariant.withValues(alpha: .72),
               ),
             ),
             child: Padding(
@@ -290,17 +290,11 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                   counterText: '',
                   hintText: '搜索剧名、题材或关键词',
                   prefixIcon: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: reeloAccent.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.search_rounded,
-                        size: 19,
-                        color: reeloAccent,
-                      ),
+                    padding: EdgeInsets.only(left: 14, right: 6),
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 21,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
                   filled: false,
@@ -565,6 +559,17 @@ class _RecentSearches extends ConsumerWidget {
                         color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: .42),
+                    side: BorderSide(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.withValues(alpha: .62),
+                    ),
+                    shape: const StadiumBorder(),
+                    showCheckmark: false,
                     onPressed: () => onSelect(query),
                     deleteButtonTooltipMessage: '移除$query',
                     onDeleted: () => _saveLibraryChange(
@@ -593,79 +598,71 @@ class _GenreFilterChip extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    selected: selected,
-    label: label,
-    child: Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(24),
-        onTap: onPressed,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: selected
-                ? LinearGradient(
-                    colors: [
-                      reeloAccent.withValues(alpha: .96),
-                      Color.lerp(reeloAccent, const Color(0xFF9B315A), .42)!,
-                    ],
-                  )
-                : null,
-            color: selected
-                ? null
-                : Theme.of(context).colorScheme.surface.withValues(alpha: .56),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final accent = colors.primary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          focusColor: accent.withValues(alpha: .14),
+          hoverColor: accent.withValues(alpha: .06),
+          onTap: onPressed,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
               color: selected
-                  ? Colors.white.withValues(alpha: .16)
-                  : Theme.of(
-                      context,
-                    ).colorScheme.outlineVariant.withValues(alpha: .72),
-            ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: reeloAccent.withValues(alpha: .22),
-                      blurRadius: 14,
-                      offset: const Offset(0, 5),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (selected) ...[
-                const Icon(Icons.check_rounded, size: 15, color: Colors.white),
-                const SizedBox(width: 5),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected
-                      ? Colors.white
-                      : Theme.of(context).brightness == Brightness.light
-                      ? const Color(0xFF504959)
-                      : const Color(0xFFCAC9D2),
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
+                  ? accent.withValues(
+                      alpha: theme.brightness == Brightness.dark ? .16 : .10,
+                    )
+                  : colors.surface.withValues(alpha: .42),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? accent.withValues(alpha: .58)
+                    : colors.outlineVariant.withValues(alpha: .48),
               ),
-            ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (selected) ...[
+                  Icon(Icons.check_rounded, size: 15, color: accent),
+                  const SizedBox(width: 5),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected
+                        ? colors.onSurface
+                        : colors.onSurfaceVariant,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class LibraryPage extends ConsumerStatefulWidget {
-  const LibraryPage({super.key, this.history = false});
-  final bool history;
+  const LibraryPage({super.key, bool history = false, int? tab})
+    : tab = tab ?? (history ? 1 : 0);
+  final int tab;
+  bool get history => tab == 1;
 
   @override
   ConsumerState<LibraryPage> createState() => _LibraryPageState();
@@ -766,12 +763,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
   }
 
-  late int _selected = widget.history ? 1 : 0;
+  late int _selected = widget.tab;
 
   @override
   void didUpdateWidget(LibraryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.history != oldWidget.history) _selectTab(widget.history ? 1 : 0);
+    if (widget.tab != oldWidget.tab) {
+      _selectTab(widget.tab);
+    }
   }
 
   @override
@@ -795,17 +794,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   context,
                 ).colorScheme.outlineVariant.withValues(alpha: .72),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark
-                        ? .12
-                        : .04,
-                  ),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
-                ),
-              ],
             ),
             child: Padding(
               padding: const EdgeInsets.all(4),
@@ -1053,81 +1041,120 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
         final width = widget.compact
             ? (constraints.maxWidth * 0.82).clamp(260.0, 360.0)
             : (constraints.maxWidth - (columns - 1) * 12) / columns;
-        return Wrap(
-          spacing: 12,
-          runSpacing: 16,
-          children: [
-            for (final id in widget.ids.take(_visible))
-              SizedBox(
-                key: ValueKey(id),
-                width: width,
-                child: Stack(
-                  children: [
-                    IgnorePointer(
-                      ignoring: widget.checked != null,
-                      child: FutureBuilder<Work?>(
-                        future: _request(id),
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState ==
-                              ConnectionState.waiting) {
-                            return SizedBox(
-                              height: widget.history ? 110 : width * 1.5 + 74,
-                              child: const _SkeletonBlock(),
-                            );
-                          }
-                          final work = snapshot.data;
-                          if (snapshot.hasError || work == null) {
-                            return _SavedWorkFailure(
-                              history: widget.history,
-                              onRetry: () => setState(() {
-                                _requests.remove(id);
-                              }),
-                            );
-                          }
-                          final progress = ref
-                              .watch(libraryProvider)
-                              .progressByWorkId[id];
-                          if (widget.followed) {
-                            return _FollowedWorkCard(
-                              work: work,
-                              lastSeenEpisodeCount: followedCounts[id],
-                              latestEpisodeCount: latestFollowedCounts[id],
-                              progress: progress,
-                            );
-                          }
-                          if (widget.history && progress != null) {
-                            return _HistoryCard(work: work, progress: progress);
-                          }
-                          return SizedBox(
-                            height:
-                                width * 1.5 +
-                                74 * MediaQuery.textScalerOf(context).scale(1),
-                            child: PosterCard(work: work),
-                          );
-                        },
-                      ),
-                    ),
-                    if (widget.checked != null)
-                      Positioned.fill(
-                        child: Material(
+        final selectionRadius = BorderRadius.circular(
+          widget.history
+              ? 17
+              : widget.followed
+              ? 18
+              : 16,
+        );
+        final cards = widget.ids.take(_visible).map((id) {
+          return SizedBox(
+            key: ValueKey(id),
+            width: width,
+            child: Stack(
+              children: [
+                IgnorePointer(
+                  ignoring: widget.checked != null,
+                  child: FutureBuilder<Work?>(
+                    future: _request(id),
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return SizedBox(
+                          height: widget.history ? 110 : width * 1.5 + 74,
+                          child: const _SkeletonBlock(),
+                        );
+                      }
+                      final work = snapshot.data;
+                      if (snapshot.hasError || work == null) {
+                        return _SavedWorkFailure(
+                          history: widget.history,
+                          onRetry: () => setState(() {
+                            _requests.remove(id);
+                          }),
+                        );
+                      }
+                      final progress = ref
+                          .watch(libraryProvider)
+                          .progressByWorkId[id];
+                      if (widget.followed) {
+                        return _FollowedWorkCard(
+                          work: work,
+                          lastSeenEpisodeCount: followedCounts[id],
+                          latestEpisodeCount: latestFollowedCounts[id],
+                          progress: progress,
+                        );
+                      }
+                      if (widget.history && progress != null) {
+                        return _HistoryCard(work: work, progress: progress);
+                      }
+                      return SizedBox(
+                        height:
+                            width * 1.5 +
+                            74 * MediaQuery.textScalerOf(context).scale(1),
+                        child: PosterCard(work: work),
+                      );
+                    },
+                  ),
+                ),
+                if (widget.checked != null)
+                  Positioned.fill(
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: selectionRadius,
+                      clipBehavior: Clip.antiAlias,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
                           color: widget.checked!.contains(id)
-                              ? reeloAccent.withValues(alpha: 0.22)
+                              ? Theme.of(
+                                  context,
+                                ).colorScheme.primary.withValues(alpha: .14)
                               : Colors.transparent,
-                          child: InkWell(
-                            onTap: () => widget.onCheck?.call(id),
-                            child: Align(
-                              alignment: Alignment.topRight,
-                              child: Checkbox(
-                                value: widget.checked!.contains(id),
-                                onChanged: (_) => widget.onCheck?.call(id),
-                              ),
+                          border: Border.all(
+                            color: widget.checked!.contains(id)
+                                ? Theme.of(context).colorScheme.primary
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                          borderRadius: selectionRadius,
+                        ),
+                        child: InkWell(
+                          borderRadius: selectionRadius,
+                          onTap: () => widget.onCheck?.call(id),
+                          child: Align(
+                            alignment: Alignment.topRight,
+                            child: Checkbox(
+                              value: widget.checked!.contains(id),
+                              onChanged: (_) => widget.onCheck?.call(id),
                             ),
                           ),
                         ),
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }).toList();
+        if (widget.compact) {
+          final scale = MediaQuery.textScalerOf(context).scale(1);
+          final historyHeight = (110 + (scale - 1).clamp(0.0, 1.0) * 64)
+              .toDouble();
+          return SizedBox(
+            height: historyHeight,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: cards.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) => cards[index],
+            ),
+          );
+        }
+        return Wrap(
+          spacing: 12,
+          runSpacing: 16,
+          children: [
+            ...cards,
             if (_visible < widget.ids.length)
               Center(
                 child: OutlinedButton(
@@ -1203,107 +1230,93 @@ class _FollowedWorkCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final visibleLatest = latestEpisodeCount ?? work.episodes.length;
     final updated =
         lastSeenEpisodeCount != null && visibleLatest > lastSeenEpisodeCount!;
-    final accent = Color(work.accentColor);
     return Card(
-      color: Theme.of(context).colorScheme.surface,
+      color: colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: accent.withValues(alpha: .22)),
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: .72)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
+        focusColor: colors.primary.withValues(alpha: .14),
+        hoverColor: colors.primary.withValues(alpha: .06),
         onTap: () => context.push('/detail/${work.id}', extra: work),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [accent.withValues(alpha: .10), Colors.transparent],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  height: 92,
-                  child: PosterArtwork(work: work, showMetadata: false),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 64,
+                height: 92,
+                child: PosterArtwork(work: work, showMetadata: false),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      work.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '当前公开 ${visibleLatest} 集',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (progress != null &&
+                        progress!.fraction > 0 &&
+                        progress!.fraction < 1) ...[
+                      const SizedBox(height: 5),
                       Text(
-                        work.title,
-                        maxLines: 2,
+                        '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)}',
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 11,
                         ),
                       ),
+                      const SizedBox(height: 4),
+                      LinearProgressIndicator(
+                        minHeight: 3,
+                        value: progress!.fraction,
+                        backgroundColor: colors.outlineVariant,
+                        valueColor: AlwaysStoppedAnimation(colors.primary),
+                        semanticsLabel: '追剧观看进度',
+                        semanticsValue:
+                            '${(progress!.fraction * 100).round()}%',
+                      ),
+                    ],
+                    if (updated) ...[
                       const SizedBox(height: 6),
                       Text(
-                        '当前公开 $visibleLatest 集',
+                        '有新集',
                         style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          color: colors.primary,
+                          fontWeight: FontWeight.w700,
                           fontSize: 12,
                         ),
                       ),
-                      if (progress != null &&
-                          progress!.fraction > 0 &&
-                          progress!.fraction < 1) ...[
-                        const SizedBox(height: 5),
-                        Text(
-                          '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(
-                          minHeight: 3,
-                          value: progress!.fraction,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.outlineVariant,
-                          valueColor: const AlwaysStoppedAnimation(reeloAccent),
-                          semanticsLabel: '追剧观看进度',
-                          semanticsValue:
-                              '${(progress!.fraction * 100).round()}%',
-                        ),
-                      ],
-                      if (updated) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          '有新集',
-                          style: TextStyle(
-                            color: reeloAccent,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ],
-            ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+            ],
           ),
         ),
       ),
@@ -1311,26 +1324,30 @@ class _FollowedWorkCard extends StatelessWidget {
   }
 }
 
+IconData _playbackIcon(WatchProgress? progress, Episode? episode) {
+  if (progress == null) return Icons.play_arrow_rounded;
+  if (episode == null) return Icons.playlist_play_rounded;
+  return progress.isComplete ? Icons.replay_rounded : Icons.play_arrow_rounded;
+}
+
 class _HistoryCard extends StatelessWidget {
   const _HistoryCard({required this.work, required this.progress});
   final Work work;
   final WatchProgress progress;
-  Episode? get _saved =>
-      work.episodes.where((e) => e.id == progress.episodeId).firstOrNull;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final accent = Color(work.accentColor);
+    final accent = colors.primary;
+    final saved = work.episodes
+        .where((e) => e.id == progress.episodeId)
+        .firstOrNull;
     final percentage = (progress.fraction * 100).round();
     return DecoratedBox(
       decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: .42),
         borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: accent.withValues(alpha: .18)),
-        gradient: LinearGradient(
-          colors: [accent.withValues(alpha: .08), colors.surface],
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-        ),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .72)),
       ),
       child: Material(
         color: Colors.transparent,
@@ -1338,11 +1355,13 @@ class _HistoryCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => context.push(
-            _saved == null
+            saved == null
                 ? '/detail/${work.id}'
                 : '/play/${work.id}/${progress.episodeId}',
             extra: work,
           ),
+          focusColor: colors.primary.withValues(alpha: .14),
+          hoverColor: colors.primary.withValues(alpha: .06),
           child: Row(
             children: [
               SizedBox(
@@ -1372,17 +1391,19 @@ class _HistoryCard extends StatelessWidget {
                         children: [
                           Expanded(
                             child: Text(
-                              _saved == null
+                              saved == null
                                   ? '原集已失效，重新选集'
-                                  : '继续第 ${_saved!.number} 集',
+                                  : progress.isComplete
+                                  ? '已看完第 ${saved.number} 集'
+                                  : '继续第 ${saved.number} 集',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: _saved == null
+                                color: saved == null
                                     ? colors.onSurfaceVariant
                                     : accent,
-                                fontWeight: _saved == null
+                                fontWeight: saved == null
                                     ? FontWeight.w400
                                     : FontWeight.w700,
                               ),
@@ -1429,7 +1450,7 @@ class _HistoryCard extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(8),
-                  child: Icon(Icons.play_arrow_rounded, color: accent),
+                  child: Icon(_playbackIcon(progress, saved), color: accent),
                 ),
               ),
               const SizedBox(width: 10),
@@ -1461,18 +1482,16 @@ class ProfilePage extends ConsumerWidget {
                 width: 62,
                 height: 62,
                 decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(20),
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF532A41), Color(0xFF292131)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.outlineVariant,
                   ),
-                  border: Border.all(color: const Color(0xFF674254)),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.person_outline_rounded,
                   size: 30,
-                  color: Color(0xFFF4A4BC),
+                  color: Theme.of(context).colorScheme.primary,
                 ),
               ),
               Column(
@@ -1493,90 +1512,55 @@ class ProfilePage extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 26),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Theme.of(context).colorScheme.surfaceContainerHighest,
-                  Theme.of(context).colorScheme.surface,
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          const SizedBox(height: 20),
+          _ProfileStats(
+            items: [
+              (
+                count: library.favoriteWorkIds.length,
+                label: '我的收藏',
+                icon: Icons.bookmark_rounded,
+                tab: 'favorites',
               ),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+              (
+                count: library.progressByWorkId.length,
+                label: '观看历史',
+                icon: Icons.history_rounded,
+                tab: 'history',
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: Theme.of(context).brightness == Brightness.dark
-                        ? .14
-                        : .04,
-                  ),
-                  blurRadius: 22,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+              (
+                count: library.followedWorkIds.length,
+                label: '追剧',
+                icon: Icons.notifications_none_rounded,
+                tab: 'followed',
+              ),
+            ],
+          ),
+          if (library.recentProgress.isNotEmpty) ...[
+            const SizedBox(height: 22),
+            _SectionHeading(
+              title: '最近观看',
+              action: '全部',
+              onAction: () => context.go('/library?tab=history'),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Row(
-                children: [
-                  for (final item in [
-                    (
-                      count: library.favoriteWorkIds.length,
-                      label: '我的收藏',
-                      icon: Icons.bookmark_rounded,
-                    ),
-                    (
-                      count: library.progressByWorkId.length,
-                      label: '观看历史',
-                      icon: Icons.history_rounded,
-                    ),
-                    (
-                      count: library.followedWorkIds.length,
-                      label: '追剧',
-                      icon: Icons.notifications_none_rounded,
-                    ),
-                  ])
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Icon(
-                            item.icon,
-                            size: 18,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            '${item.count}',
-                            style: const TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.label,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
+            const SizedBox(height: 10),
+            _SavedWorks(
+              ids: library.recentProgress
+                  .take(3)
+                  .map((item) => item.workId)
+                  .toList(),
+              history: true,
+              compact: true,
+            ),
+          ],
+          const SizedBox(height: 20),
+          Text(
+            '播放偏好',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 24),
-          Text('播放偏好', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           DecoratedBox(
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surface,
@@ -1602,6 +1586,7 @@ class ProfilePage extends ConsumerWidget {
                           .setPlaybackPreferences(autoPlay: value),
                     ),
                   ),
+                  const Divider(height: 1, indent: 52),
                   ListTile(
                     leading: const Icon(Icons.speed_rounded),
                     title: const Text('默认倍速'),
@@ -1623,6 +1608,7 @@ class ProfilePage extends ConsumerWidget {
                       ),
                     ),
                   ),
+                  const Divider(height: 1, indent: 52),
                   SwitchListTile.adaptive(
                     title: const Text('紧凑海报'),
                     value: library.compactPosters,
@@ -1634,6 +1620,7 @@ class ProfilePage extends ConsumerWidget {
                           .setAppearance(compactPosters: value),
                     ),
                   ),
+                  const Divider(height: 1, indent: 52),
                   SwitchListTile.adaptive(
                     title: const Text('浅色外观'),
                     value: library.lightTheme,
@@ -1645,16 +1632,53 @@ class ProfilePage extends ConsumerWidget {
                           .setAppearance(lightTheme: value),
                     ),
                   ),
-                  const Divider(height: 1, indent: 52),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text(
+            '数据与关于',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            '收藏与观看进度保存在本机',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
                   const LibraryTransferTile(),
                   const LibraryBackupTile(),
-                  const ListTile(
-                    leading: Icon(Icons.storage_rounded),
-                    title: Text('本地观看数据'),
-                    subtitle: Text('收藏与观看进度保存在本机'),
-                  ),
                   const Divider(height: 1, indent: 52),
                   ListTile(
+                    focusColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: .10),
+                    hoverColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: .06),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     leading: const Icon(Icons.cleaning_services_outlined),
                     title: const Text('清除观看数据'),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -1693,6 +1717,15 @@ class ProfilePage extends ConsumerWidget {
                   ),
                   const Divider(height: 1, indent: 52),
                   ListTile(
+                    focusColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: .10),
+                    hoverColor: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: .06),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                     leading: const Icon(Icons.info_outline_rounded),
                     title: const Text('关于 Reelo'),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -1708,6 +1741,100 @@ class ProfilePage extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ProfileStats extends StatelessWidget {
+  const _ProfileStats({required this.items});
+
+  final List<({int count, String label, IconData icon, String tab})> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: .42),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .72)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            for (var index = 0; index < items.length; index++) ...[
+              if (index > 0)
+                SizedBox(
+                  height: 46,
+                  width: 1,
+                  child: ColoredBox(
+                    color: colors.outlineVariant.withValues(alpha: .62),
+                  ),
+                ),
+              Expanded(
+                child: _ProfileStat(
+                  item: items[index],
+                  onTap: () => context.go('/library?tab=${items[index].tab}'),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileStat extends StatelessWidget {
+  const _ProfileStat({required this.item, required this.onTap});
+
+  final ({int count, String label, IconData icon, String tab}) item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: '${item.label} ${item.count}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        focusColor: colors.primary.withValues(alpha: .14),
+        hoverColor: colors.primary.withValues(alpha: .06),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(item.icon, size: 17, color: colors.primary),
+              const SizedBox(height: 4),
+              Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colors.onSurfaceVariant,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${item.count}',
+                style: const TextStyle(
+                  fontSize: 20,
+                  height: 1,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1795,6 +1922,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return ReeloPage(
+            bottomPadding: 32,
             child: Column(
               children: [
                 const _PageBack(),
@@ -1811,11 +1939,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           // the catalog preview for episode availability or playback actions.
           final preview = widget.preview;
           return ReeloPage(
+            bottomPadding: 32,
             child: Column(
               children: [
                 const _PageBack(),
                 if (preview != null && preview.id == widget.workId)
-                  _DetailCover(work: preview, tint: Color(preview.accentColor)),
+                  _DetailCover(work: preview),
                 const _CatalogSkeleton(showHero: false),
               ],
             ),
@@ -1824,6 +1953,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final work = snapshot.data;
         if (work == null) {
           return const ReeloPage(
+            bottomPadding: 32,
             child: Column(
               children: [
                 _PageBack(),
@@ -1843,11 +1973,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CoverLight(
-              work: work,
-              builder: (context, tint) =>
-                  _DetailCover(work: work, tint: tint, progress: saved),
-            ),
+            _DetailCover(work: work, progress: saved),
             const SizedBox(height: 22),
             _DetailActions(
               work: work,
@@ -1899,6 +2025,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           selectedId: library.progressByWorkId[work.id]?.episodeId,
         );
         return ReeloPage(
+          bottomPadding: 32,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1980,8 +2107,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 }
 
 class _DetailCover extends StatelessWidget {
-  const _DetailCover({required this.work, required this.tint, this.progress});
-  final Color tint;
+  const _DetailCover({required this.work, this.progress});
 
   final Work work;
   final WatchProgress? progress;
@@ -1989,6 +2115,7 @@ class _DetailCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final colors = Theme.of(context).colorScheme;
       final episodeLabel =
           work.isRemote &&
               work.totalEpisodeCount != null &&
@@ -2003,229 +2130,146 @@ class _DetailCover extends StatelessWidget {
           : work.episodes
                 .where((episode) => episode.id == progress!.episodeId)
                 .firstOrNull;
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tint.withValues(alpha: .20)),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: Stack(
-            fit: StackFit.passthrough,
-            children: [
-              Positioned.fill(
-                child: Opacity(
-                  opacity: .28,
-                  child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(
-                      sigmaX: 18,
-                      sigmaY: 18,
-                      tileMode: ui.TileMode.clamp,
-                    ),
-                    child: _WorkImage(work: work, asset: work.posterAsset),
-                  ),
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: imageWidth,
+            child: AspectRatio(
+              aspectRatio: 2 / 3,
+              child: HeroMode(
+                enabled: !MediaQuery.disableAnimationsOf(context),
+                child: Hero(
+                  tag: 'poster-${work.id}',
+                  child: PosterArtwork(work: work, showMetadata: false),
                 ),
               ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        tint.withValues(alpha: .22),
-                        Theme.of(
-                          context,
-                        ).colorScheme.surface.withValues(alpha: .94),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: imageWidth,
-                      child: AspectRatio(
-                        aspectRatio: 2 / 3,
-                        child: HeroMode(
-                          enabled: !MediaQuery.disableAnimationsOf(context),
-                          child: Hero(
-                            tag: 'poster-${work.id}',
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(13),
-                              child: _WorkImage(
-                                work: work,
-                                asset: work.posterAsset,
-                                showFallbackTitle: true,
-                              ),
-                            ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          work.sourceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.primary,
+                            letterSpacing: .4,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 18),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    work.sourceName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: reeloAccent,
-                                      letterSpacing: .4,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Container(
-                                  width: 3,
-                                  height: 3,
-                                  decoration: const BoxDecoration(
-                                    color: reeloAccent,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    episodeLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              work.title,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 25,
-                                height: 1.16,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            if (work.genres.isNotEmpty)
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                children: [
-                                  for (final genre in work.genres.take(3))
-                                    DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: tint.withValues(alpha: .10),
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: tint.withValues(alpha: .22),
-                                        ),
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 5,
-                                        ),
-                                        child: Text(
-                                          genre,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            height: 1.15,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            const SizedBox(height: 16),
-                            if (savedEpisode != null) ...[
-                              Text(
-                                '看到第 ${savedEpisode.number} 集 · ${progress!.fraction == 0 ? '尚未开始' : '已保存进度'}',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: reeloAccent,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (progress!.fraction > 0 &&
-                                  progress!.fraction < 1) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)} / ${_formatWatchTime(progress!.duration)}',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: LinearProgressIndicator(
-                                    minHeight: 3,
-                                    value: progress!.fraction,
-                                    backgroundColor: Colors.white.withValues(
-                                      alpha: .16,
-                                    ),
-                                    valueColor: const AlwaysStoppedAnimation(
-                                      reeloAccent,
-                                    ),
-                                    semanticsLabel: '详情观看进度',
-                                    semanticsValue:
-                                        '${(progress!.fraction * 100).round()}%',
-                                  ),
-                                ),
-                              ],
-                            ] else if (work.isRemote &&
-                                work.totalEpisodeCount != null)
-                              Text(
-                                '当前公开 ${work.episodes.length} 集',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 3,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          shape: BoxShape.circle,
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          episodeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    work.title,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 25,
+                      height: 1.16,
+                      fontWeight: FontWeight.w800,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (work.genres.isNotEmpty)
+                    Text(
+                      work.genres.take(3).join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.2,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  const SizedBox(height: 16),
+                  if (savedEpisode != null) ...[
+                    Text(
+                      '看到第 ${savedEpisode.number} 集 · ${progress!.isComplete
+                          ? '已看完'
+                          : progress!.position == Duration.zero
+                          ? '尚未开始'
+                          : '已保存进度'}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (progress!.fraction > 0 && progress!.fraction < 1) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        '已看到 ${(progress!.fraction * 100).round()}% · ${_formatWatchTime(progress!.position)} / ${_formatWatchTime(progress!.duration)}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: double.infinity,
+                        child: LinearProgressIndicator(
+                          minHeight: 3,
+                          value: progress!.fraction,
+                          backgroundColor: colors.outlineVariant,
+                          valueColor: AlwaysStoppedAnimation(colors.primary),
+                          semanticsLabel: '详情观看进度',
+                          semanticsValue:
+                              '${(progress!.fraction * 100).round()}%',
+                        ),
+                      ),
+                    ],
+                  ] else if (work.isRemote && work.totalEpisodeCount != null)
+                    Text(
+                      '当前公开 ${work.episodes.length} 集',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       );
     },
   );
@@ -2246,6 +2290,7 @@ class _DetailActions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
     final episode = progress == null
         ? work.episodes.firstOrNull
         : work.episodes.where((e) => e.id == progress!.episodeId).firstOrNull;
@@ -2271,9 +2316,7 @@ class _DetailActions extends ConsumerWidget {
       ),
       label: Text(favorite ? '已收藏' : '收藏'),
       style: OutlinedButton.styleFrom(
-        foregroundColor: favorite
-            ? reeloAccent
-            : Theme.of(context).colorScheme.onSurface,
+        foregroundColor: favorite ? colors.primary : colors.onSurface,
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
       ),
     );
@@ -2292,10 +2335,10 @@ class _DetailActions extends ConsumerWidget {
         }
       },
       style: IconButton.styleFrom(
-        foregroundColor: followed ? reeloAccent : null,
+        foregroundColor: followed ? colors.primary : null,
         backgroundColor: followed
-            ? reeloAccent.withValues(alpha: .14)
-            : Theme.of(context).colorScheme.surfaceContainerHighest,
+            ? colors.primary.withValues(alpha: .14)
+            : colors.surfaceContainerHighest,
       ),
       icon: Icon(
         followed ? Icons.notifications_active : Icons.notifications_none,
@@ -2309,12 +2352,14 @@ class _DetailActions extends ConsumerWidget {
               ? null
               : () =>
                     context.push('/play/${work.id}/${episode.id}', extra: work),
-          icon: const Icon(Icons.play_arrow_rounded),
+          icon: Icon(_playbackIcon(progress, episode)),
           label: Text(
             episode == null
                 ? '暂无可续播剧集'
                 : progress == null
                 ? '开始观看'
+                : progress!.isComplete
+                ? '重看第 ${episode.number} 集'
                 : '续看第 ${episode.number} 集',
           ),
         );
@@ -2380,6 +2425,7 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final episodes = _reverse
         ? widget.work.episodes.reversed.toList()
         : widget.work.episodes;
@@ -2457,11 +2503,19 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
                       onPressed: () => setState(() => _page = index),
                       style: TextButton.styleFrom(
                         backgroundColor: page == index
-                            ? reeloAccent.withValues(alpha: 0.16)
-                            : Theme.of(context).colorScheme.surface,
+                            ? colors.primary.withValues(alpha: 0.16)
+                            : Colors.transparent,
                         foregroundColor: page == index
-                            ? Theme.of(context).colorScheme.onSurface
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                            ? colors.onSurface
+                            : colors.onSurfaceVariant,
+                        minimumSize: const Size(44, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        side: BorderSide(
+                          color: page == index
+                              ? colors.primary.withValues(alpha: .52)
+                              : colors.outlineVariant.withValues(alpha: .72),
+                        ),
+                        shape: const StadiumBorder(),
                       ),
                       child: Text(
                         '${episodes[index * 30].number}–${episodes[(index * 30 + 29).clamp(0, episodes.length - 1)].number}',
@@ -2526,29 +2580,15 @@ class _EpisodeNumber extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: selected
-            ? const LinearGradient(
-                colors: [reeloAccent, Color(0xFFD52C63)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              )
-            : null,
-        color: selected ? null : colors.surfaceContainerHighest,
+        color: selected
+            ? colors.primary.withValues(alpha: .16)
+            : colors.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
           color: selected
-              ? Colors.white.withValues(alpha: .18)
+              ? colors.primary.withValues(alpha: .58)
               : colors.outlineVariant.withValues(alpha: .6),
         ),
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: reeloAccent.withValues(alpha: .20),
-                  blurRadius: 12,
-                  offset: const Offset(0, 5),
-                ),
-              ]
-            : null,
       ),
       child: InkWell(
         focusNode: focusNode,
@@ -2575,7 +2615,7 @@ class _EpisodeNumber extends StatelessWidget {
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: selected ? Colors.white : colors.onSurface,
+              color: colors.onSurface,
             ),
           ),
         ),
@@ -2662,6 +2702,7 @@ class PosterCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
     final progress = ref.watch(
       libraryProvider.select((library) => library.progressByWorkId[work.id]),
     );
@@ -2676,14 +2717,23 @@ class PosterCard extends ConsumerWidget {
         : work.episodes
               .where((episode) => episode.id == progress.episodeId)
               .firstOrNull;
+    final badge = savedEpisode != null
+        ? '第 ${savedEpisode.number} 集'
+        : work.badge != work.sourceName
+        ? work.badge
+        : '';
     final supportingText = savedEpisode == null
         ? (metadata.isEmpty ? _workEpisodeLabel(work) : metadata)
+        : progress!.isComplete
+        ? '第 ${savedEpisode.number} 集 · 已看完'
         : '第 ${savedEpisode.number} 集 · 继续观看';
     return Semantics(
       button: true,
       label: work.title,
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
+        focusColor: colors.primary.withValues(alpha: .14),
+        hoverColor: colors.primary.withValues(alpha: .06),
         onTap: () => context.push('/detail/${work.id}', extra: work),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2694,125 +2744,126 @@ class PosterCard extends ConsumerWidget {
                 enabled: !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
                   tag: 'poster-${work.id}',
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: PosterArtwork(work: work, showMetadata: false),
-                        ),
-                      ),
-                      const DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [.52, 1],
-                            colors: [Colors.transparent, Color(0x8A08080D)],
-                          ),
-                        ),
-                      ),
-                      if (favorite)
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.58),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.18),
-                              ),
-                            ),
-                            child: const Padding(
-                              padding: EdgeInsets.all(6),
-                              child: Icon(
-                                Icons.bookmark_rounded,
-                                size: 14,
-                                color: Colors.white,
-                              ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        PosterArtwork(work: work, showMetadata: false),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: [.52, 1],
+                              colors: [Colors.transparent, Color(0x8A08080D)],
                             ),
                           ),
                         ),
-                      if (savedEpisode != null)
-                        Positioned(
-                          left: 8,
-                          top: 8,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: .48),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: .14),
+                        if (favorite)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.58),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                ),
                               ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 4,
-                              ),
-                              child: Text(
-                                '第 ${savedEpisode.number} 集',
-                                style: const TextStyle(
+                              child: const Padding(
+                                padding: EdgeInsets.all(6),
+                                child: Icon(
+                                  Icons.bookmark_rounded,
+                                  size: 14,
                                   color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      if (progress != null && progress.fraction > 0)
-                        Positioned(
-                          left: 9,
-                          right: 9,
-                          bottom: 8,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              minHeight: 3,
-                              value: progress.fraction,
-                              backgroundColor: Colors.white.withValues(
-                                alpha: 0.24,
-                              ),
-                              valueColor: const AlwaysStoppedAnimation(
-                                reeloAccent,
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (progress != null &&
-                          progress.fraction > 0 &&
-                          progress.fraction < 1)
-                        Positioned(
-                          right: 9,
-                          bottom: 17,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: .58),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              child: Text(
-                                '${(progress.fraction * 100).round()}%',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
+                        if (badge.isNotEmpty)
+                          Positioned(
+                            left: 8,
+                            right: favorite ? 40 : 8,
+                            top: 8,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: .48),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: .14),
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 4,
+                                  ),
+                                  child: Text(
+                                    badge,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                        if (progress != null && progress.fraction > 0)
+                          Positioned(
+                            left: 9,
+                            right: 9,
+                            bottom: 8,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                minHeight: 3,
+                                value: progress.fraction,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.24,
+                                ),
+                                valueColor: AlwaysStoppedAnimation(
+                                  colors.primary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (progress != null &&
+                            progress.fraction > 0 &&
+                            progress.fraction < 1)
+                          Positioned(
+                            right: 9,
+                            bottom: 17,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: .58),
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  '${(progress.fraction * 100).round()}%',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2834,7 +2885,7 @@ class PosterCard extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                color: colors.onSurfaceVariant,
                 fontSize: 11,
                 height: 1.23,
               ),
@@ -2864,12 +2915,12 @@ class PosterArtwork extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
-        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
+            color: Colors.black.withValues(alpha: 0.12),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -3036,14 +3087,38 @@ class _PageBack extends StatelessWidget {
   final String fallback;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton.icon(
-      onPressed: () => context.canPop() ? context.pop() : context.go(fallback),
-      icon: const Icon(Icons.arrow_back_rounded),
-      label: const Text('返回'),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(alpha: .64),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: .72),
+          ),
+        ),
+        child: TextButton.icon(
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go(fallback),
+          style: TextButton.styleFrom(
+            foregroundColor: colors.onSurface,
+            minimumSize: const Size(0, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+          label: const Text(
+            '返回',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class ReeloPage extends StatelessWidget {
@@ -3081,7 +3156,7 @@ class ReeloPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (title != null) ...[
-                Text(title!, style: Theme.of(context).textTheme.headlineMedium),
+                _PageTitle(title!),
                 const SizedBox(height: 20),
               ],
               child,
@@ -3089,6 +3164,37 @@ class ReeloPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PageTitle extends StatelessWidget {
+  const _PageTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const SizedBox(width: 4, height: 28),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          title,
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -.8,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -3147,38 +3253,42 @@ class ReeloEmptyState extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 24),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.8),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: Column(
-      children: [
-        Icon(icon, size: 38, color: const Color(0xFFAD9AA7)),
-        const SizedBox(height: 18),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          description,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            height: 1.7,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 34, horizontal: 24),
+      decoration: BoxDecoration(
+        color: colors.surface.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            icon,
+            size: 38,
+            color: colors.onSurfaceVariant.withValues(alpha: .72),
           ),
-        ),
-        if (action != null && onAction != null) ...[
           const SizedBox(height: 18),
-          OutlinedButton(onPressed: onAction, child: Text(action!)),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            description,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.onSurfaceVariant, height: 1.7),
+          ),
+          if (action != null && onAction != null) ...[
+            const SizedBox(height: 18),
+            OutlinedButton(onPressed: onAction, child: Text(action!)),
+          ],
         ],
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class _SectionHeading extends StatelessWidget {
@@ -3194,11 +3304,20 @@ class _SectionHeading extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary.withValues(alpha: .82),
+            borderRadius: BorderRadius.circular(3),
+          ),
+          child: const SizedBox(width: 3, height: 18),
+        ),
+        const SizedBox(width: 8),
         Expanded(
           child: Text(
             title,
             style: theme.textTheme.headlineSmall?.copyWith(
               fontSize: 19,
+              fontWeight: FontWeight.w800,
               letterSpacing: -.35,
             ),
           ),
@@ -3209,8 +3328,9 @@ class _SectionHeading extends StatelessWidget {
             Text(
               action!,
               style: TextStyle(
-                color: theme.colorScheme.onSurfaceVariant,
+                color: theme.colorScheme.primary,
                 fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
             )
           else
@@ -3218,8 +3338,8 @@ class _SectionHeading extends StatelessWidget {
               onPressed: onAction,
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.only(left: 8),
-                minimumSize: const Size(48, 40),
-                foregroundColor: theme.colorScheme.onSurfaceVariant,
+                minimumSize: const Size(48, 44),
+                foregroundColor: theme.colorScheme.primary,
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

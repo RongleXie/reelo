@@ -105,14 +105,32 @@ class _HomePageState extends ConsumerState<HomePage> {
                           ),
                         ),
                       ),
-                      TextButton.icon(
+                      OutlinedButton.icon(
                         onPressed: () => context.go('/discover'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(44, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          foregroundColor: Theme.of(
+                            context,
+                          ).colorScheme.onSurface,
+                          side: BorderSide(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.outlineVariant.withValues(alpha: .82),
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
                         icon: const Icon(Icons.search_rounded, size: 18),
                         label: const Text('找剧'),
                       ),
                     ],
                   ),
-                const SizedBox(height: 12),
+                if (!tv && data.genres.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _HomeGenreRail(genres: data.genres),
+                  const SizedBox(height: 14),
+                ] else
+                  const SizedBox(height: 12),
                 _FeaturedStage(
                   works: options,
                   selected: _selected,
@@ -220,6 +238,110 @@ class _HomeCatalog {
   }
 }
 
+class _HomeGenreRail extends StatelessWidget {
+  const _HomeGenreRail({required this.genres});
+
+  final List<String> genres;
+
+  @override
+  Widget build(BuildContext context) {
+    final ordered = <String>[];
+    for (final genre in const ['治愈', '甜宠', '古装', '悬疑', '生活']) {
+      if (genres.contains(genre)) ordered.add(genre);
+    }
+    for (final genre in genres) {
+      if (!ordered.contains(genre) && ordered.length < 5) ordered.add(genre);
+    }
+    final items = ['', ...ordered];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Row(
+        children: [
+          for (var index = 0; index < items.length; index++)
+            Padding(
+              padding: EdgeInsets.only(
+                right: index == items.length - 1 ? 0 : 22,
+              ),
+              child: _HomeGenreLink(
+                label: items[index].isEmpty ? '精选' : items[index],
+                selected: index == 0,
+                onPressed: () {
+                  final genre = items[index];
+                  context.go(
+                    genre.isEmpty
+                        ? '/discover'
+                        : Uri(
+                            path: '/discover',
+                            queryParameters: {'genre': genre},
+                          ).toString(),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HomeGenreLink extends StatelessWidget {
+  const _HomeGenreLink({
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
+          foregroundColor: selected
+              ? colors.onSurface
+              : colors.onSurfaceVariant,
+          shape: const RoundedRectangleBorder(),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 7),
+            AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : ReeloMotion.fast,
+              width: selected ? 22 : 0,
+              height: 2,
+              decoration: BoxDecoration(
+                color: selected ? colors.primary : Colors.transparent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _FeaturedStage extends ConsumerStatefulWidget {
   const _FeaturedStage({
     required this.works,
@@ -257,7 +379,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
       key: const ValueKey('featured-drag-motion'),
       tween: Tween<double>(end: fraction),
       duration: settling && motion ? ReeloMotion.standard : Duration.zero,
-      curve: ReeloMotion.exit,
+      curve: ReeloMotion.enter,
       builder: (context, value, child) => Transform.translate(
         offset: Offset(value * width, 0),
         child: Transform.scale(scale: 1 - value.abs() * .035, child: child),
@@ -337,7 +459,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
     final label = saved == null
         ? '立即播放'
         : episode == null
-        ? '继续观看'
+        ? '重新选集'
+        : saved.isComplete
+        ? '重看第 ${episode.number} 集'
         : '续看第 ${episode.number} 集';
     final choices = widget.works.length;
     return GestureDetector(
@@ -346,6 +470,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
       onHorizontalDragUpdate: choices < 2
           ? null
           : (details) => setState(() => _drag += details.delta.dx),
+      onHorizontalDragCancel: () => setState(() => _drag = 0),
       onHorizontalDragEnd: choices < 2
           ? null
           : (details) {
@@ -373,12 +498,31 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final ambient = !wide
                 ? current.featureAsset ?? current.posterAsset
                 : null;
-            final info = _FeaturedCopy(
-              work: current,
-              tint: tint,
-              wide: wide,
-              large: large,
-              progress: widget.progress,
+            final info = AnimatedSwitcher(
+              duration: motion ? ReeloMotion.standard : Duration.zero,
+              switchInCurve: ReeloMotion.enter,
+              switchOutCurve: ReeloMotion.exit,
+              layoutBuilder: (child, _) => child ?? const SizedBox.shrink(),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, .018),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(
+                key: ValueKey('${current.id}-featured-copy'),
+                child: _FeaturedCopy(
+                  work: current,
+                  tint: tint,
+                  wide: wide,
+                  large: large,
+                  progress: widget.progress,
+                ),
+              ),
             );
             final actions = Wrap(
               spacing: 8,
@@ -390,8 +534,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(44, 44),
                     padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 14),
-                    backgroundColor: reeloAccent,
-                    foregroundColor: Colors.white,
+                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     shape: const StadiumBorder(),
                   ),
                   icon: _opening
@@ -399,7 +543,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.play_arrow_rounded, size: 21),
+                      : Icon(_playbackIcon(saved, episode), size: 21),
                   label: Text(label),
                 ),
                 TextButton(
@@ -408,7 +552,14 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  child: const Text('查看详情'),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('查看详情'),
+                      SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_rounded, size: 16),
+                    ],
+                  ),
                 ),
               ],
             );
@@ -446,72 +597,65 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
               ],
             );
             final radius = BorderRadius.circular(wide ? 24 : 20);
-            final panel = Color.lerp(const Color(0xFF111117), tint, .17)!;
+            final panel = Color.lerp(const Color(0xFF111117), tint, .10)!;
             final padding = wide ? 32.0 : 16.0;
-            final compact = !wide && (large || constraints.maxWidth < 310);
-            final posterWidth = (constraints.maxWidth * (wide ? .27 : .38))
-                .clamp(96.0, wide ? 224.0 : 150.0);
-            final infoColumn = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                info,
-                if (wide) ...[const SizedBox(height: 24), actions],
-              ],
-            );
             if (!wide) {
-              final heroHeight = (constraints.maxWidth * 1.16)
-                  .clamp(410.0, 492.0)
-                  .toDouble();
-              final foregroundWidth = (constraints.maxWidth * .50)
-                  .clamp(170.0, 220.0)
-                  .toDouble();
+              final foregroundWidth = (constraints.maxWidth * .50).clamp(
+                144.0,
+                192.0,
+              );
               return _dragMotion(
                 width: constraints.maxWidth,
                 motion: motion,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     borderRadius: radius,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .06),
+                    ),
                     boxShadow: [
                       BoxShadow(
-                        color: tint.withValues(alpha: .16),
-                        blurRadius: 28,
-                        offset: const Offset(0, 10),
+                        color: Colors.black.withValues(alpha: .20),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
                       ),
                     ],
                   ),
                   child: ClipRRect(
                     borderRadius: radius,
-                    child: SizedBox(
-                      height: heroHeight,
+                    child: AnimatedSize(
+                      duration: motion ? ReeloMotion.standard : Duration.zero,
+                      curve: ReeloMotion.enter,
+                      alignment: Alignment.topCenter,
                       child: Stack(
-                        fit: StackFit.expand,
                         children: [
+                          Positioned.fill(child: ColoredBox(color: panel)),
                           if (ambient != null)
-                            AnimatedSwitcher(
-                              duration: motion
-                                  ? ReeloMotion.standard
-                                  : Duration.zero,
-                              layoutBuilder: (child, _) =>
-                                  child ?? const SizedBox.shrink(),
-                              child: Opacity(
-                                key: ValueKey('${current.id}-mobile-ambient'),
-                                opacity: .58,
-                                child: ImageFiltered(
-                                  imageFilter: ui.ImageFilter.blur(
-                                    sigmaX: 26,
-                                    sigmaY: 26,
-                                    tileMode: ui.TileMode.clamp,
-                                  ),
-                                  child: _WorkImage(
-                                    work: current,
-                                    asset: ambient,
-                                    alignment: Alignment.center,
+                            Positioned.fill(
+                              child: AnimatedSwitcher(
+                                duration: motion
+                                    ? ReeloMotion.standard
+                                    : Duration.zero,
+                                layoutBuilder: (child, _) =>
+                                    child ?? const SizedBox.shrink(),
+                                child: Opacity(
+                                  key: ValueKey('${current.id}-mobile-ambient'),
+                                  opacity: .40,
+                                  child: ImageFiltered(
+                                    imageFilter: ui.ImageFilter.blur(
+                                      sigmaX: 22,
+                                      sigmaY: 22,
+                                      tileMode: ui.TileMode.clamp,
+                                    ),
+                                    child: _WorkImage(
+                                      work: current,
+                                      asset: ambient,
+                                      alignment: Alignment.center,
+                                    ),
                                   ),
                                 ),
                               ),
-                            )
-                          else
-                            ColoredBox(color: panel),
+                            ),
                           const Positioned.fill(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -529,37 +673,41 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                               ),
                             ),
                           ),
-                          Align(
-                            alignment: Alignment.topCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 14),
-                              child: SizedBox(
-                                width: foregroundWidth,
-                                height: heroHeight * .58,
-                                child: GestureDetector(
-                                  onTap: _openDetail,
-                                  child: HeroMode(
-                                    enabled: motion,
-                                    child: Hero(
-                                      tag: 'poster-${current.id}',
-                                      child: PosterArtwork(
-                                        key: ValueKey('${current.id}-mobile'),
-                                        work: current,
-                                        showMetadata: false,
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              padding,
+                              16,
+                              padding,
+                              choices > 1 ? 4 : 16,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Center(
+                                  child: SizedBox(
+                                    width: foregroundWidth,
+                                    child: AspectRatio(
+                                      aspectRatio: 2 / 3,
+                                      child: GestureDetector(
+                                        onTap: _openDetail,
+                                        child: HeroMode(
+                                          enabled: motion,
+                                          child: Hero(
+                                            tag: 'poster-${current.id}',
+                                            child: PosterArtwork(
+                                              key: ValueKey(
+                                                '${current.id}-mobile',
+                                              ),
+                                              work: current,
+                                              showMetadata: false,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: padding,
-                            right: padding,
-                            bottom: 10,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
+                                const SizedBox(height: 14),
                                 info,
                                 const SizedBox(height: 10),
                                 actions,
@@ -580,17 +728,21 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                 ),
               );
             }
+            final posterWidth = (constraints.maxWidth * .27).clamp(96.0, 224.0);
             return _dragMotion(
               width: constraints.maxWidth,
               motion: motion,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: radius,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: .06),
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: tint.withValues(alpha: .17),
-                      blurRadius: 36,
-                      offset: const Offset(0, 9),
+                      color: Colors.black.withValues(alpha: .22),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
                     ),
                   ],
                 ),
@@ -603,35 +755,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (ambient != null)
-                              AnimatedSwitcher(
-                                duration: motion
-                                    ? ReeloMotion.standard
-                                    : Duration.zero,
-                                layoutBuilder: (child, _) =>
-                                    child ?? const SizedBox.shrink(),
-                                child: Opacity(
-                                  key: ValueKey('${current.id}-ambient'),
-                                  opacity: .34,
-                                  child: ImageFiltered(
-                                    imageFilter: ui.ImageFilter.blur(
-                                      sigmaX: 24,
-                                      sigmaY: 24,
-                                      tileMode: ui.TileMode.clamp,
-                                    ),
-                                    child: _WorkImage(
-                                      work: current,
-                                      asset: ambient,
-                                      alignment: Alignment.center,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ColoredBox(
-                              color: panel.withValues(
-                                alpha: ambient == null ? 1 : .72,
-                              ),
-                            ),
+                            ColoredBox(color: panel),
                             if (backdrop == null)
                               DecoratedBox(
                                 decoration: BoxDecoration(
@@ -696,9 +820,19 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           children: [
                             Row(
                               children: [
-                                Expanded(child: infoColumn),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      info,
+                                      const SizedBox(height: 24),
+                                      actions,
+                                    ],
+                                  ),
+                                ),
                                 if (backdrop == null) ...[
-                                  SizedBox(width: wide ? 32 : 12),
+                                  const SizedBox(width: 32),
                                   SizedBox(
                                     width: posterWidth,
                                     child: AspectRatio(
@@ -730,15 +864,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                                   SizedBox(width: constraints.maxWidth * .41),
                               ],
                             ),
-                            if (!wide) ...[
-                              SizedBox(height: compact ? 10 : 14),
-                              actions,
-                            ],
                             if (choices > 1)
                               Align(
-                                alignment: wide
-                                    ? Alignment.centerLeft
-                                    : Alignment.center,
+                                alignment: Alignment.centerLeft,
                                 child: tabs,
                               ),
                           ],
@@ -772,6 +900,7 @@ class _FeaturedCopy extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     final summary = work.isRemote ? work.description : work.tagline;
     final metadata = [...work.genres.take(2), _featuredEpisodeLabel(work)];
     final progressFraction = progress?.fraction ?? 0;
@@ -779,14 +908,34 @@ class _FeaturedCopy extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '本期主推',
-          style: TextStyle(
-            color: Color.lerp(tint, Colors.white, .55),
-            fontSize: wide ? 14 : 12,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1,
-          ),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
+              child: SizedBox(width: wide ? 7 : 6, height: wide ? 7 : 6),
+            ),
+            Text(
+              '本期主推',
+              style: TextStyle(
+                color: Color.lerp(tint, Colors.white, .72),
+                fontSize: wide ? 13 : 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+            if (work.badge.isNotEmpty && work.badge != work.sourceName)
+              Text(
+                work.badge,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: .58),
+                  fontSize: wide ? 12 : 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
         ),
         SizedBox(height: wide ? 14 : 9),
         Text(
@@ -795,44 +944,44 @@ class _FeaturedCopy extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: Colors.white,
-            fontSize: wide ? 42 : 24,
-            height: 1.19,
+            fontSize: wide
+                ? 42
+                : large
+                ? 24
+                : 26,
+            height: 1.12,
             fontWeight: FontWeight.w800,
+            letterSpacing: -.35,
           ),
         ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final item in metadata)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: .10),
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: .14),
-                  ),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: wide ? 10 : 8,
-                    vertical: wide ? 6 : 5,
-                  ),
-                  child: Text(
-                    item,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+        SizedBox(height: large ? 7 : 10),
+        Text.rich(
+          TextSpan(
+            children: [
+              for (var index = 0; index < metadata.length; index++) ...[
+                if (index > 0)
+                  TextSpan(
+                    text: '  ·  ',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: .86),
-                      fontSize: wide ? 13 : 11,
-                      height: 1.2,
+                      color: Colors.white.withValues(alpha: .42),
+                      fontSize: wide ? 14 : 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
+                TextSpan(
+                  text: metadata[index],
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .82),
+                    fontSize: wide ? 13 : 11,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-          ],
+              ],
+            ],
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         if (hasProgress) ...[
           const SizedBox(height: 9),
@@ -853,7 +1002,7 @@ class _FeaturedCopy extends StatelessWidget {
                   value: progressFraction,
                   backgroundColor: Colors.white.withValues(alpha: .18),
                   valueColor: AlwaysStoppedAnimation(
-                    Color.lerp(tint, reeloAccent, .72),
+                    Color.lerp(tint, accent, .72),
                   ),
                   semanticsLabel: '观看进度',
                   semanticsValue: '${(progressFraction * 100).round()}%',
@@ -883,7 +1032,7 @@ class _FeaturedCopy extends StatelessWidget {
           SizedBox(height: wide ? 14 : 10),
           Text(
             summary,
-            maxLines: wide ? 2 : 3,
+            maxLines: wide ? 2 : 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: const Color(0xFFE6E5EB),

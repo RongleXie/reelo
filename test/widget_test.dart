@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:reelo/app.dart';
 import 'package:reelo/core/providers.dart';
 import 'package:reelo/core/router.dart';
+import 'package:reelo/core/theme.dart';
 import 'package:reelo/data/catalog_repository.dart';
 import 'package:reelo/data/library_repository.dart';
 import 'package:reelo/data/local_state_store.dart';
 import 'package:reelo/domain/models.dart';
+import 'package:reelo/features/pages.dart';
 import 'package:reelo/playback/player_backend.dart';
 
 final _demoCatalog = catalogRepositoryProvider.overrideWithValue(
@@ -54,6 +56,138 @@ void main() {
     await tester.tap(library);
     await tester.pumpAndSettle();
     expect(find.text('观看历史'), findsOneWidget);
+  });
+
+  testWidgets('detail route slides over an opaque surface without fading', (
+    tester,
+  ) async {
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    unawaited(
+      container.read(routerProvider).push<void>('/detail/summer-letter'),
+    );
+    await tester.pump();
+
+    final detailPage = find.byType(DetailPage);
+    expect(detailPage, findsOneWidget);
+    expect(
+      find.ancestor(of: detailPage, matching: find.byType(FadeTransition)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: detailPage, matching: find.byType(SlideTransition)),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: detailPage,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ColoredBox && widget.color == reeloBackground,
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('detail route keeps reduced-motion behavior', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    unawaited(
+      container.read(routerProvider).push<void>('/detail/summer-letter'),
+    );
+    await tester.pump();
+
+    final detailPage = find.byType(DetailPage);
+    expect(detailPage, findsOneWidget);
+    expect(
+      find.ancestor(of: detailPage, matching: find.byType(SlideTransition)),
+      findsNothing,
+    );
+
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('detail Hero uses the shared poster artwork', (tester) async {
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    unawaited(
+      container.read(routerProvider).push<void>('/detail/summer-letter'),
+    );
+    await tester.pumpAndSettle();
+
+    final detailPage = find.byType(DetailPage);
+    final posterHero = find.descendant(
+      of: detailPage,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Hero && widget.tag == 'poster-summer-letter',
+      ),
+    );
+    expect(posterHero, findsOneWidget);
+
+    final posterArtwork = find.descendant(
+      of: posterHero,
+      matching: find.byType(PosterArtwork),
+    );
+    expect(posterArtwork, findsOneWidget);
+    expect(tester.widget<PosterArtwork>(posterArtwork).showMetadata, isFalse);
+
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('top-level destinations slide without fading', (tester) async {
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    container.read(routerProvider).go('/discover');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+
+    final discoverPage = find.byType(DiscoverPage);
+    expect(find.byType(HomePage), findsNothing);
+    expect(discoverPage, findsOneWidget);
+    expect(
+      find.ancestor(of: discoverPage, matching: find.byType(FadeTransition)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: discoverPage, matching: find.byType(SlideTransition)),
+      findsOneWidget,
+    );
+
+    container.read(routerProvider).go('/library');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(discoverPage, findsNothing);
+    expect(find.byType(LibraryPage), findsOneWidget);
+    container.read(routerProvider).go('/');
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(LibraryPage), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('narrow layouts support enlarged text and missing content back', (
@@ -128,13 +262,14 @@ void main() {
     expect(find.text('全部短剧'), findsOneWidget);
     final sweetGenre = find.text('甜宠').first;
     expect(sweetGenre, findsOneWidget);
+    final colors = Theme.of(tester.element(sweetGenre)).colorScheme;
     expect(
       tester.widget<Text>(sweetGenre).style?.color,
-      const Color(0xFFCAC9D2),
+      colors.onSurfaceVariant,
     );
     await tester.tap(sweetGenre);
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(sweetGenre).style?.color, Colors.white);
+    expect(tester.widget<Text>(sweetGenre).style?.color, colors.onSurface);
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('片库'));
     await tester.pumpAndSettle();
@@ -459,6 +594,39 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('profile stats open the matching library tabs', (tester) async {
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的收藏'), findsOneWidget);
+    expect(find.text('观看历史'), findsOneWidget);
+
+    await tester.tap(find.text('我的收藏'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.text('还没有收藏的短剧'), findsOneWidget);
+
+    container.read(routerProvider).go('/profile');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('观看历史'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.text('还没有观看记录'), findsOneWidget);
+
+    container.read(routerProvider).go('/profile');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('追剧'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryPage), findsOneWidget);
+    expect(find.text('还没有追剧'), findsOneWidget);
   });
 }
 

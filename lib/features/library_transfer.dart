@@ -46,7 +46,11 @@ class _LibraryTransferTileState extends ConsumerState<LibraryTransferTile> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return ListTile(
+      focusColor: colors.primary.withValues(alpha: .10),
+      hoverColor: colors.primary.withValues(alpha: .06),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       leading: const Icon(Icons.sync_alt_rounded),
       title: const Text('手动同步片库'),
       subtitle: const Text('用同步码合并两台设备的收藏和观看进度'),
