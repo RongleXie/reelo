@@ -176,6 +176,45 @@ void main() {
     expect(find.byType(HomePage), findsOneWidget);
   });
 
+  testWidgets(
+    'a short catalog preview resolves the saved episode before reselection',
+    (tester) async {
+      final source = _ShortPreviewCatalog();
+      await _openHome(tester, source: source, saved: 'summer-letter-03');
+      expect(find.text('继续观看'), findsOneWidget);
+      expect(find.text('重新选集'), findsNothing);
+      source.pending.complete(
+        await DemoCatalogRepository().findWork('summer-letter'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('续看第 3 集'), findsOneWidget);
+      await tester.tap(find.text('续看第 3 集'));
+      await tester.pumpAndSettle();
+      final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
+      expect(player.episodeId, 'summer-letter-03');
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 21000);
+    },
+  );
+
+  testWidgets('late episode availability cannot replace a new featured work', (
+    tester,
+  ) async {
+    final source = _ShortPreviewCatalog();
+    await _openHome(tester, source: source, saved: 'summer-letter-03');
+    await tester.tap(find.byTooltip('雨夜回声'));
+    await tester.pumpAndSettle();
+    source.pending.complete(
+      await DemoCatalogRepository().findWork('summer-letter'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('立即播放'), findsOneWidget);
+    expect(find.text('续看第 3 集'), findsNothing);
+    expect(
+      tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+      'rain-echo',
+    );
+  });
+
   testWidgets('stalled progress save allows a fresh resume after rollback', (
     tester,
   ) async {
@@ -379,6 +418,31 @@ class _PendingDetailCatalog extends DemoCatalogRepository {
 
   @override
   Future<Work?> findWork(String workId) => pending.future;
+}
+
+class _ShortPreviewCatalog extends _PendingDetailCatalog {
+  @override
+  Future<List<Work>> featured() async {
+    final works = await super.featured();
+    final first = works.first;
+    return [
+      Work(
+        id: first.id,
+        title: first.title,
+        tagline: first.tagline,
+        description: first.description,
+        genres: first.genres,
+        episodes: first.episodes.take(1).toList(),
+        totalEpisodeCount: first.episodeCount,
+        posterColors: first.posterColors,
+        accentColor: first.accentColor,
+        posterAsset: first.posterAsset,
+        badge: first.badge,
+        isRemote: true,
+      ),
+      ...works.skip(1),
+    ];
+  }
 }
 
 class _FeaturedMetadataCatalog extends DemoCatalogRepository {

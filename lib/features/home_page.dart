@@ -342,6 +342,14 @@ class _HomeGenreLink extends StatelessWidget {
   }
 }
 
+// A catalog preview can contain fewer episodes than the public detail page.
+// Only resolve the selected work when its preview omits the saved episode.
+final _featuredDetailProvider = FutureProvider.autoDispose
+    .family<Work?, String>(
+      (ref, id) => ref.watch(catalogRepositoryProvider).findWork(id),
+      retry: (count, error) => null,
+    );
+
 class _FeaturedStage extends ConsumerStatefulWidget {
   const _FeaturedStage({
     required this.works,
@@ -447,22 +455,36 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
     }
   }
 
+  ({String label, IconData icon}) _playAction() {
+    final saved = widget.progress;
+    if (saved == null) return (label: '立即播放', icon: Icons.play_arrow_rounded);
+    Episode? resolve(Work item) => item.episodes
+        .where((episode) => episode.id == saved.episodeId)
+        .firstOrNull;
+    var episode = resolve(work);
+    if (episode == null && work.isRemote) {
+      final detail = ref.watch(_featuredDetailProvider(work.id)).asData?.value;
+      if (detail == null || detail.id != work.id) {
+        return saved.isComplete
+            ? (label: '重新观看', icon: Icons.replay_rounded)
+            : (label: '继续观看', icon: Icons.play_arrow_rounded);
+      }
+      episode = resolve(detail);
+    }
+    final label = episode == null
+        ? '重新选集'
+        : saved.isComplete
+        ? '重看第 ${episode.number} 集'
+        : '续看第 ${episode.number} 集';
+    return (label: label, icon: _playbackIcon(saved, episode));
+  }
+
   @override
   Widget build(BuildContext context) {
     final television = ref.watch(televisionProvider);
     final motion = !television && !MediaQuery.disableAnimationsOf(context);
     final current = work;
-    final saved = widget.progress;
-    final episode = current.episodes
-        .where((e) => e.id == saved?.episodeId)
-        .firstOrNull;
-    final label = saved == null
-        ? '立即播放'
-        : episode == null
-        ? '重新选集'
-        : saved.isComplete
-        ? '重看第 ${episode.number} 集'
-        : '续看第 ${episode.number} 集';
+    final playAction = _playAction();
     final choices = widget.works.length;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -540,8 +562,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           dimension: 16,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Icon(_playbackIcon(saved, episode), size: 21),
-                  label: Text(label),
+                      : Icon(playAction.icon, size: 21),
+                  label: Text(playAction.label),
                 ),
                 TextButton(
                   onPressed: _openDetail,
