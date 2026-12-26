@@ -124,6 +124,12 @@ class _LimitedCatalog extends DemoCatalogRepository {
 }
 
 class _VariantCatalog extends DemoCatalogRepository {
+  _VariantCatalog({this.backupExpiry});
+
+  final DateTime? backupExpiry;
+  Completer<MediaAsset?>? refresh;
+  CancellationToken? refreshToken;
+
   @override
   Future<MediaAsset?> findAsset(
     String assetId, {
@@ -132,18 +138,23 @@ class _VariantCatalog extends DemoCatalogRepository {
     if (assetId != 'summer-letter-01') {
       return super.findAsset(assetId, cancellation: cancellation);
     }
-    return const MediaAsset(
+    final pending = refresh;
+    if (pending != null) {
+      refreshToken = cancellation;
+      return pending.future;
+    }
+    return MediaAsset(
       id: 'summer-letter-01',
       workId: 'summer-letter',
       episodeId: 'summer-letter-01',
       displayName: '夏风有信 第1集',
       path: 'https://example.test/main.mp4',
       mimeType: 'video/mp4',
-      duration: Duration(seconds: 45),
+      duration: const Duration(seconds: 45),
       redistributable: false,
       isRemote: true,
       variants: [
-        MediaVariant(
+        const MediaVariant(
           id: 'main',
           label: '主线路',
           path: 'https://example.test/main.mp4',
@@ -155,8 +166,9 @@ class _VariantCatalog extends DemoCatalogRepository {
           label: '备用线路',
           path: 'https://example.test/backup.mp4',
           mimeType: 'video/mp4',
-          headers: {},
+          headers: const {},
           quality: 720,
+          validUntil: backupExpiry,
         ),
       ],
     );
@@ -374,6 +386,7 @@ class _NativePlayback {
         case 'open':
           sources[id] = call.arguments['source'] as String;
         case 'seek':
+          seekPositions[id] = call.arguments['positionMs'] as int;
           return call.arguments['positionMs'];
         case 'play':
           emit(id, 0, frame: stall != null);
@@ -401,6 +414,7 @@ class _NativePlayback {
   final pending = Completer<void>();
   final calls = <String>[];
   final sources = <int, String>{};
+  final seekPositions = <int, int>{};
   final _events = <int, MockStreamHandlerEventSink>{};
   int _nextId = 0;
 
@@ -867,6 +881,7 @@ void main() {
       await tester.tap(find.text('重试'));
       await tester.pumpAndSettle();
       expect(native.sources[2], endsWith('summer-letter-02.mp4'));
+      native.emit(1, 28, frame: true);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('正在加载画面'), findsOneWidget);
       native.emit(2, 21, frame: true);
@@ -2081,6 +2096,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.opened, hasLength(2));
       expect(find.text('本集已播完'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'switching lines before the first frame keeps the saved bookmark',
+    (tester) async {
+      final native = _NativePlayback();
+      setupPlayer(catalog: _VariantCatalog(), player: OhosPlayerBackend());
+      final library = container.read(libraryProvider.notifier);
+      const bookmark = Duration(seconds: 18);
+      await library.saveProgress(
+        workId: 'summer-letter',
+        episodeId: 'summer-letter-01',
+        position: bookmark,
+        duration: const Duration(seconds: 45),
+      );
+      await open(tester);
+      native.emit(1, 23);
+      await tester.pump();
+      await tester.tap(find.byTooltip('线路与画质'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('备用线路'));
+      await tester.pumpAndSettle();
+      expect(native.sources[2], endsWith('/backup.mp4'));
+      expect(native.seekPositions, {1: 18000, 2: 18000});
+      final saved = await library.savedSnapshot();
+      expect(saved.progressByWorkId['summer-letter']!.position, bookmark);
+      native.emit(2, 19, frame: true);
+      await tester.pumpAndSettle();
+      expect(find.byType(Texture), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'exiting during a line refresh cancels it and ignores late failure',
+    (tester) async {
+      final catalog = _VariantCatalog(backupExpiry: DateTime.utc(2000));
+      setupPlayer(catalog: catalog);
+      await open(tester);
+      final refresh = catalog.refresh = Completer<MediaAsset?>();
+      await tester.tap(find.byTooltip('线路与画质'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('备用线路'));
+      await tester.pumpAndSettle();
+      expect(catalog.refreshToken?.isCancelled, isFalse);
+      container.read(routerProvider).go('/');
+      await tester.pumpAndSettle();
+      expect(catalog.refreshToken?.isCancelled, isTrue);
+      refresh.completeError(TimeoutException('late refresh'));
+      await tester.pumpAndSettle();
+      expect(backend.opened.single.currentEvent.status, PlayerStatus.disposed);
+      expect(find.textContaining('线路已失效'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 

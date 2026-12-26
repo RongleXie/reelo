@@ -1793,6 +1793,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> _showMediaVariants() async {
     final asset = _asset;
     if (asset == null || !asset.hasVariants) return;
+    final attempt = _generation;
     final active = asset.variants
         .where((variant) => variant.path == asset.path)
         .firstOrNull;
@@ -1820,7 +1821,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
       ),
     );
-    if (mounted && selected != null) await _selectVariant(selected);
+    if (_current(attempt) && selected != null) await _selectVariant(selected);
   }
 
   Future<void> _selectVariant(MediaVariant requested) async {
@@ -1855,8 +1856,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         return;
       }
     }
+    // Until the first picture, the native clock can be audio-only. Reuse the
+    // original start request (including an explicit restart) on the new line.
+    final awaitingFrame = session is OhosPlayerSession && !session.hasFrame;
     final persist = _persist;
-    if (persist != null) {
+    if (!awaitingFrame && persist != null) {
       try {
         await persist(session.currentEvent);
       } catch (_) {
@@ -1868,11 +1872,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     }
     if (!mounted || lookup.isCancelled || session != _session) return;
     _checkpoint = null;
-    _fromStart = false;
+    if (!awaitingFrame) _fromStart = false;
     await _open(
       episodeId: episode.id,
       assetOverride: currentAsset.withVariant(selected),
-      resumePosition: session.position,
+      resumePosition: awaitingFrame ? _resumePosition : session.position,
       autoPlay: _shouldPlayNext,
     );
   }
