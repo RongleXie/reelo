@@ -659,16 +659,23 @@ void main() {
       final drag = await tester.startGesture(origin);
       await drag.moveBy(const Offset(0, -70));
       await tester.pump();
+      expect(tester.getCenter(frame).dy, closeTo(origin.dy - 70, .01));
+      expect(find.text('第 2 集'), findsOneWidget);
       await drag.up();
       await tester.pumpAndSettle();
       expect(backend.opened, hasLength(1));
+      expect(tester.getCenter(frame).dy, closeTo(origin.dy, .01));
       await tester.timedDrag(
         frame,
         const Offset(0, -280),
         const Duration(seconds: 2),
       );
       await tester.pumpAndSettle();
-      expect(backend.opened, hasLength(2));
+      expect(
+        backend.opened,
+        hasLength(2),
+        reason: '280px slow drag after snap-back',
+      );
       expect(backend.opened.first.currentEvent.status, PlayerStatus.disposed);
       expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
     },
@@ -1551,7 +1558,7 @@ void main() {
       await open(tester, episode: '02');
       final video = find.byKey(const ValueKey('player-video'));
       final height = tester.getSize(video).height;
-      // Deliver exact post-recognition deltas. Real pointer dispatch is covered
+      // Deliver exact drag endpoints. Real pointer dispatch is covered
       // by the pending-release and repeated-swipe tests.
       Future<void> drag(
         double distance,
@@ -1578,7 +1585,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(backend.opened, hasLength(count));
+        expect(
+          backend.opened,
+          hasLength(count),
+          reason: 'drag $distance px at $velocity px/s',
+        );
         expect(backend.opened.last.label, '片段 $episode');
         expect(
           tester.getCenter(find.byKey(const ValueKey('episode-frame'))).dy,
@@ -2250,6 +2261,10 @@ void main() {
         expect(backend.opened.last.position, position);
         if (background) pending.completeError(PlatformException(code: 'late'));
         await tester.pump();
+        expect(backend.opened.last.currentEvent.status, PlayerStatus.ready);
+        expect(find.byTooltip('播放'), findsOneWidget);
+        await tester.tap(find.byTooltip('播放'));
+        await tester.pumpAndSettle();
         expect(find.byTooltip('暂停'), findsOneWidget);
       },
     );

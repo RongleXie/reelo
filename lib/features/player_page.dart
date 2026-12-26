@@ -87,6 +87,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   late final AnimationController _swipe = AnimationController.unbounded(
     vsync: this,
   );
+  double? _swipeStartY;
   double _videoHeight = 1;
   bool _portrait = false;
   bool _inline = false;
@@ -121,6 +122,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (_portrait != portrait) {
       _portrait = portrait;
       _controlsVisible = true;
+      _swipeStartY = null;
       _swipe.value = 0;
       _scheduleHide();
     }
@@ -235,7 +237,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (_error == null || _closing != null || !_foreground) return;
     _open(
       episodeId: _targetEpisodeId,
-      autoPlay: _playRequest != null || _event?.status == PlayerStatus.playing,
+      autoPlay: _playRequest != null,
       resumePosition: _resumePosition,
       retryOf: _attempt?.traceId,
     );
@@ -262,6 +264,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     );
     _attempt = cancellation;
     cancellation.record(retryOf == null ? 'intent.accepted' : 'retry.accepted');
+    _swipeStartY = null;
     _swipe.value = 0;
     _controlsVisible = true;
     final request = _foreground && autoPlay ? Object() : null;
@@ -1171,16 +1174,24 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       onLongPressCancel: loading || _locked ? null : () => _setBoost(false),
       onVerticalDragStart: _locked
           ? null
-          : (_) {
+          : (details) {
               _hideControls?.cancel();
+              _swipeStartY = details.globalPosition.dy;
               _swipe.value = 0;
             },
       onVerticalDragUpdate: _locked
           ? null
           : (details) {
-              if (_boosting || _panelOpen || !_foreground) return;
-              _swipe.value = (_swipe.value + details.delta.dy / _videoHeight)
-                  .clamp(-1.0, 1.0);
+              final start = _swipeStartY;
+              if (start == null || _boosting || _panelOpen || !_foreground) {
+                return;
+              }
+              // Compare thresholds in logical pixels, independent of the
+              // return animation and the number of pointer updates.
+              _swipe.value = (details.globalPosition.dy - start).clamp(
+                -_videoHeight,
+                _videoHeight,
+              );
             },
       onVerticalDragCancel: _locked
           ? null
@@ -1218,7 +1229,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                     ),
                   ),
                   builder: (context, frame) {
-                    final offset = _swipe.value;
+                    final offset = _swipe.value / _videoHeight;
                     final adjacent = _adjacentEpisode(offset);
                     final travel = adjacent == null ? offset * .12 : offset;
                     return Stack(
@@ -1306,15 +1317,19 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   Future<void> _settleSwipe(double velocity, {bool cancel = false}) async {
+    if (_swipeStartY == null) return;
+    _swipeStartY = null;
     final offset = _swipe.value;
-    final fling = velocity.abs() >= 550 && offset.abs() >= 32 / _videoHeight;
+    final fling = velocity.abs() >= 550 && offset.abs() >= 32;
     final commit =
         !cancel &&
         !_locked &&
         !_boosting &&
         !_panelOpen &&
         _foreground &&
-        (fling ? velocity.sign == offset.sign : offset.abs() >= .22);
+        (fling
+            ? velocity.sign == offset.sign
+            : offset.abs() >= .22 * _videoHeight);
     final next = commit ? _adjacentEpisode(offset) : null;
     if (next != null) {
       // Commit on lift. A second swipe may arrive before a slide can finish.
