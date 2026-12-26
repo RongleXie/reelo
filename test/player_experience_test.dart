@@ -670,13 +670,19 @@ void main() {
         const Offset(0, -280),
         const Duration(seconds: 2),
       );
+      await tester.pump();
+      expect(
+        backend.opened.first.currentEvent.status,
+        PlayerStatus.disposed,
+        reason: 'the old session must stop on release of the second drag',
+      );
       await tester.pumpAndSettle();
       expect(
         backend.opened,
         hasLength(2),
         reason: '280px slow drag after snap-back',
       );
-      expect(backend.opened.first.currentEvent.status, PlayerStatus.disposed);
+      expect(backend.openedAssets.last.episodeId, 'summer-letter-02');
       expect(find.text('第 2 集 · 旧相机里的秘密'), findsOneWidget);
     },
   );
@@ -1566,6 +1572,8 @@ void main() {
         int episode,
         int count,
       ) async {
+        final previous = backend.opened.last;
+        final shouldSwitch = count > backend.opened.length;
         final detector = tester.widget<GestureDetector>(video);
         detector.onVerticalDragStart!(
           gestures.DragStartDetails(globalPosition: tester.getCenter(video)),
@@ -1578,11 +1586,21 @@ void main() {
           ),
         );
         await tester.pump();
+        final frame = find.byKey(const ValueKey('episode-frame'));
+        final travel = tester.getCenter(frame).dy - tester.getCenter(video).dy;
+        final atEnd = previous.label == '片段 4' && distance < 0;
+        expect(travel, closeTo(atEnd ? distance * .12 : distance, .01));
         detector.onVerticalDragEnd!(
           gestures.DragEndDetails(
             velocity: gestures.Velocity(pixelsPerSecond: Offset(0, velocity)),
             primaryVelocity: velocity,
           ),
+        );
+        await tester.pump();
+        expect(
+          previous.currentEvent.status,
+          shouldSwitch ? PlayerStatus.disposed : PlayerStatus.playing,
+          reason: 'release after $travel px at $velocity px/s',
         );
         await tester.pumpAndSettle();
         expect(
@@ -1592,7 +1610,7 @@ void main() {
         );
         expect(backend.opened.last.label, '片段 $episode');
         expect(
-          tester.getCenter(find.byKey(const ValueKey('episode-frame'))).dy,
+          tester.getCenter(frame).dy,
           closeTo(tester.getCenter(video).dy, .01),
         );
       }

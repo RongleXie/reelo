@@ -334,15 +334,15 @@ void main() {
       await press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       expect(FocusManager.instance.primaryFocus?.debugLabel, '当前集');
-      await tester.tap(find.text('倒序'));
-      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.arrowUp);
+      await press(tester, LogicalKeyboardKey.select);
+      expect(find.text('恢复正序'), findsOneWidget);
       final first = find
           .ancestor(of: find.text('1'), matching: find.byType(InkWell))
           .first;
       final selected = tester.widget<InkWell>(first).focusNode!;
       expect(selected.debugLabel, '当前集');
-      selected.requestFocus();
-      await tester.pumpAndSettle();
+      expect(selected.hasPrimaryFocus, isTrue);
       await press(tester, LogicalKeyboardKey.arrowLeft);
       await press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();

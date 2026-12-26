@@ -2457,10 +2457,19 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
               Wrap(
                 children: [
                   TextButton.icon(
-                    onPressed: () => setState(() {
-                      _reverse = !_reverse;
-                      _page = null;
-                    }),
+                    onPressed: () {
+                      setState(() {
+                        _reverse = !_reverse;
+                        _page = null;
+                      });
+                      if (widget.selectedFocusNode != null &&
+                          MediaQuery.navigationModeOf(context) ==
+                              NavigationMode.directional) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) widget.selectedFocusNode?.requestFocus();
+                        });
+                      }
+                    },
                     icon: const Icon(Icons.swap_vert_rounded),
                     label: Text(_reverse ? '恢复正序' : '倒序'),
                   ),
