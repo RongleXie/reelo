@@ -371,16 +371,23 @@ class _FeaturedStage extends ConsumerStatefulWidget {
 
 class _FeaturedStageState extends ConsumerState<_FeaturedStage>
     with SingleTickerProviderStateMixin {
-  late final _position = AnimationController.unbounded(
-    vsync: this,
-    value: widget.selected.toDouble(),
-  );
+  late final AnimationController _position;
+  bool _cancelled = false;
   double _drag = 0;
   double _dragOrigin = 0;
   bool _opening = false;
   int _request = 0;
 
   Work get work => widget.works[widget.selected];
+
+  @override
+  void initState() {
+    super.initState();
+    _position = AnimationController.unbounded(
+      vsync: this,
+      value: widget.selected.toDouble(),
+    );
+  }
 
   @override
   void dispose() {
@@ -521,260 +528,437 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
     final playAction = _playAction();
     final choices = widget.works.length;
     void select(int index) => _select(index, motion);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      dragStartBehavior: gestures.DragStartBehavior.down,
-      onHorizontalDragStart: choices < 2
-          ? null
-          : (_) {
-              _drag = 0;
-              _position.stop();
-              _dragOrigin = _position.value;
-            },
-      onHorizontalDragUpdate: choices < 2
-          ? null
-          : (details) {
-              final width = context.size!.width;
-              if (motion && (width >= 640 || choices == 2)) {
-                setState(() => _drag += details.delta.dx);
-                return;
-              }
-              _drag += details.delta.dx;
-              if (!motion) return;
-              final travel = _drag / _FeaturedPosters.posterWidth(width);
-              _position.value = _dragOrigin - travel.clamp(-1.0, 1.0);
-            },
-      onHorizontalDragCancel: () {
-        if (_drag != 0) select(widget.selected);
-      },
-      onHorizontalDragEnd: choices < 2
-          ? null
-          : (details) {
-              final velocity = details.primaryVelocity ?? 0;
-              if (_drag.abs() < 36 && velocity.abs() < 250) {
-                select(widget.selected);
-                return;
-              }
-              final direction = velocity.abs() >= 250 ? velocity : _drag;
-              select((widget.selected + (direction < 0 ? 1 : -1)) % choices);
-            },
-      child: CoverLight(
-        work: current,
-        syncDock: true,
-        builder: (context, tint) => LayoutBuilder(
-          builder: (context, constraints) {
-            final wide = constraints.maxWidth >= 640;
-            final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
-            final backdrop = wide
-                ? current.wideAsset ?? current.featureAsset
-                : null;
-            final info = AnimatedSwitcher(
-              duration: motion ? ReeloMotion.standard : Duration.zero,
-              switchInCurve: ReeloMotion.enter,
-              switchOutCurve: ReeloMotion.exit,
-              layoutBuilder: (child, _) => child ?? const SizedBox.shrink(),
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0, .018),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
+    return Listener(
+      // A platform cancellation can also end an already accepted horizontal drag.
+      onPointerCancel: (_) => _cancelled = true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: gestures.DragStartBehavior.down,
+        onHorizontalDragStart: choices < 2
+            ? null
+            : (_) {
+                _cancelled = false;
+                _drag = 0;
+                _position.stop();
+                _dragOrigin = _position.value;
+              },
+        onHorizontalDragUpdate: choices < 2
+            ? null
+            : (details) {
+                final width = context.size!.width;
+                if (motion && (width >= 640 || choices == 2)) {
+                  setState(() => _drag += details.delta.dx);
+                  return;
+                }
+                _drag += details.delta.dx;
+                if (!motion) return;
+                final travel = _drag / _FeaturedPosters.posterWidth(width);
+                _position.value = _dragOrigin - travel.clamp(-1.0, 1.0);
+              },
+        onHorizontalDragCancel: () {
+          if (_drag != 0) select(widget.selected);
+        },
+        onHorizontalDragEnd: choices < 2
+            ? null
+            : (details) {
+                final velocity = details.primaryVelocity ?? 0;
+                if (_cancelled || (_drag.abs() < 36 && velocity.abs() < 250)) {
+                  select(widget.selected);
+                  return;
+                }
+                final direction = velocity.abs() >= 250 ? velocity : _drag;
+                select((widget.selected + (direction < 0 ? 1 : -1)) % choices);
+              },
+        child: CoverLight(
+          work: current,
+          syncDock: true,
+          builder: (context, tint) => LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 640;
+              final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
+              final backdrop = wide
+                  ? current.wideAsset ?? current.featureAsset
+                  : null;
+              final info = AnimatedSwitcher(
+                duration: motion ? ReeloMotion.standard : Duration.zero,
+                switchInCurve: ReeloMotion.enter,
+                switchOutCurve: ReeloMotion.exit,
+                layoutBuilder: (child, _) => child ?? const SizedBox.shrink(),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, .018),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
                 ),
-              ),
-              child: KeyedSubtree(
-                key: ValueKey('${current.id}-featured-copy'),
-                child: _FeaturedCopy(
-                  work: current,
-                  tint: tint,
-                  wide: wide,
-                  large: large,
-                  progress: widget.progress,
+                child: KeyedSubtree(
+                  key: ValueKey('${current.id}-featured-copy'),
+                  child: _FeaturedCopy(
+                    work: current,
+                    tint: tint,
+                    wide: wide,
+                    large: large,
+                    progress: widget.progress,
+                  ),
                 ),
-              ),
-            );
-            final actions = Wrap(
-              alignment: wide ? WrapAlignment.start : WrapAlignment.center,
-              spacing: wide ? 8 : 16,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilledButton.icon(
-                  onPressed: _opening ? null : _play,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(44, 44),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: wide || large ? 20 : 24,
+              );
+              final actions = Wrap(
+                alignment: wide ? WrapAlignment.start : WrapAlignment.center,
+                spacing: wide ? 8 : 16,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _opening ? null : _play,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(44, 44),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: wide || large ? 20 : 24,
+                      ),
+                      backgroundColor: Theme.of(context).colorScheme.primary,
+                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                      shape: const StadiumBorder(),
                     ),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    shape: const StadiumBorder(),
+                    icon: _opening
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(playAction.icon, size: 21),
+                    label: Text(playAction.label),
                   ),
-                  icon: _opening
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(playAction.icon, size: 21),
-                  label: Text(playAction.label),
-                ),
-                TextButton(
-                  onPressed: _openDetail,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  TextButton(
+                    onPressed: _openDetail,
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('查看详情'),
+                        SizedBox(width: 4),
+                        Icon(Icons.arrow_forward_rounded, size: 16),
+                      ],
+                    ),
                   ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('查看详情'),
-                      SizedBox(width: 4),
-                      Icon(Icons.arrow_forward_rounded, size: 16),
-                    ],
-                  ),
-                ),
-              ],
-            );
-            final tabs = Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < choices; i++)
-                  Tooltip(
-                    message: widget.works[i].title,
-                    child: Semantics(
-                      selected: i == widget.selected,
-                      button: true,
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          padding: EdgeInsets.zero,
-                          shape: const CircleBorder(),
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: () => select(i),
-                        child: AnimatedContainer(
-                          duration: motion ? ReeloMotion.fast : Duration.zero,
-                          height: 4,
-                          width: i == widget.selected ? 22 : 6,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(3),
-                            color: i == widget.selected
-                                ? Colors.white
-                                : Colors.white38,
+                ],
+              );
+              final tabs = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < choices; i++)
+                    Tooltip(
+                      message: widget.works[i].title,
+                      child: Semantics(
+                        selected: i == widget.selected,
+                        button: true,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: EdgeInsets.zero,
+                            shape: const CircleBorder(),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => select(i),
+                          child: AnimatedContainer(
+                            duration: motion ? ReeloMotion.fast : Duration.zero,
+                            height: 4,
+                            width: i == widget.selected ? 22 : 6,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(3),
+                              color: i == widget.selected
+                                  ? Colors.white
+                                  : Colors.white38,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            );
-            final radius = BorderRadius.circular(wide ? 24 : 20);
-            final panel = Color.lerp(const Color(0xFF111117), tint, .10)!;
-            final padding = wide ? 32.0 : 16.0;
-            if (!wide) {
-              final ambient = current.featureAsset ?? current.posterAsset;
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: .06),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: .20),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: AnimatedSize(
-                    duration: motion ? ReeloMotion.standard : Duration.zero,
-                    curve: ReeloMotion.enter,
-                    alignment: Alignment.topCenter,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: ColoredBox(color: panel)),
-                        if (ambient != null ||
-                            (current.posterUrl?.isNotEmpty ?? false))
-                          Positioned.fill(
-                            child: AnimatedSwitcher(
-                              duration: motion
-                                  ? ReeloMotion.standard
-                                  : Duration.zero,
-                              layoutBuilder: (child, _) =>
-                                  child ?? const SizedBox.shrink(),
-                              child: Opacity(
-                                key: ValueKey('${current.id}-mobile-ambient'),
-                                opacity: .40,
-                                child: ImageFiltered(
-                                  imageFilter: ui.ImageFilter.blur(
-                                    sigmaX: 22,
-                                    sigmaY: 22,
-                                    tileMode: ui.TileMode.clamp,
-                                  ),
-                                  child: _WorkImage(
-                                    work: current,
-                                    asset: ambient,
-                                    showLoadingIndicator: false,
-                                  ),
-                                ),
+                ],
+              );
+              final radius = BorderRadius.circular(wide ? 24 : 20);
+              final panel = Color.lerp(const Color(0xFF111117), tint, .10)!;
+              final padding = wide ? 32.0 : 16.0;
+              if (!wide) {
+                final ambient = current.featureAsset ?? current.posterAsset;
+                final content = Stack(
+                  children: [
+                    Positioned.fill(child: ColoredBox(color: panel)),
+                    if (ambient != null ||
+                        (current.posterUrl?.isNotEmpty ?? false))
+                      Positioned.fill(
+                        child: AnimatedSwitcher(
+                          duration: motion
+                              ? ReeloMotion.standard
+                              : Duration.zero,
+                          layoutBuilder: (child, _) =>
+                              child ?? const SizedBox.shrink(),
+                          child: Opacity(
+                            key: ValueKey('${current.id}-mobile-ambient'),
+                            opacity: .40,
+                            child: ImageFiltered(
+                              imageFilter: ui.ImageFilter.blur(
+                                sigmaX: 22,
+                                sigmaY: 22,
+                                tileMode: ui.TileMode.clamp,
                               ),
-                            ),
-                          ),
-                        const Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: [0, .38, .68, 1],
-                                colors: [
-                                  Color(0x16090B0F),
-                                  Color(0x22090B0F),
-                                  Color(0xC7090B0F),
-                                  Color(0xF7090B0F),
-                                ],
+                              child: _WorkImage(
+                                work: current,
+                                asset: ambient,
+                                showLoadingIndicator: false,
                               ),
                             ),
                           ),
                         ),
+                      ),
+                    const Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0, .38, .68, 1],
+                            colors: [
+                              Color(0x16090B0F),
+                              Color(0x22090B0F),
+                              Color(0xC7090B0F),
+                              Color(0xF7090B0F),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: 20,
+                        bottom: choices > 1 ? 2 : 20,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _dragMotion(
+                            width: constraints.maxWidth,
+                            motion: motion && choices == 2,
+                            child: _FeaturedPosters(
+                              works: widget.works,
+                              selected: widget.selected,
+                              position: _position,
+                              onSelect: select,
+                              onOpen: _openDetail,
+                              motion: motion,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: padding),
+                            child: Column(
+                              children: [
+                                info,
+                                const SizedBox(height: 14),
+                                actions,
+                              ],
+                            ),
+                          ),
+                          if (choices > 1) Center(child: tabs),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .06),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .20),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: radius,
+                    child: motion
+                        ? AnimatedSize(
+                            duration: ReeloMotion.standard,
+                            curve: ReeloMotion.enter,
+                            alignment: Alignment.topCenter,
+                            child: content,
+                          )
+                        : content,
+                  ),
+                );
+              }
+              final posterWidth = (constraints.maxWidth * .27).clamp(
+                96.0,
+                224.0,
+              );
+              return _dragMotion(
+                width: constraints.maxWidth,
+                motion: motion,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .06),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: .22),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: radius,
+                    child: Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        Positioned.fill(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(color: panel),
+                              if (backdrop == null && current.posterUrl != null)
+                                Positioned.fill(
+                                  left: constraints.maxWidth * .3,
+                                  child: Opacity(
+                                    opacity: .38,
+                                    child: ImageFiltered(
+                                      imageFilter: ui.ImageFilter.blur(
+                                        sigmaX: 20,
+                                        sigmaY: 20,
+                                        tileMode: ui.TileMode.clamp,
+                                      ),
+                                      child: _WorkImage(
+                                        work: current,
+                                        showLoadingIndicator: false,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (backdrop == null)
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: RadialGradient(
+                                      center: const Alignment(.86, -.55),
+                                      radius: 1.28,
+                                      colors: [
+                                        Color.lerp(
+                                          panel,
+                                          tint,
+                                          .50,
+                                        )!.withValues(alpha: .72),
+                                        panel.withValues(alpha: .94),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              else
+                                AnimatedSwitcher(
+                                  duration: motion
+                                      ? ReeloMotion.standard
+                                      : Duration.zero,
+                                  layoutBuilder: (child, _) =>
+                                      child ?? const SizedBox.shrink(),
+                                  child: KeyedSubtree(
+                                    key: ValueKey(current.id),
+                                    child: _WorkImage(
+                                      work: current,
+                                      asset: backdrop,
+                                      alignment: const Alignment(.5, -.6),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (backdrop != null)
+                          Positioned.fill(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    panel,
+                                    panel.withValues(alpha: .92),
+                                    panel.withValues(alpha: .14),
+                                    Colors.transparent,
+                                  ],
+                                  stops: const [0, .32, .74, 1],
+                                ),
+                              ),
+                            ),
+                          ),
                         Padding(
-                          padding: EdgeInsets.only(
-                            top: 20,
-                            bottom: choices > 1 ? 2 : 20,
+                          padding: EdgeInsets.fromLTRB(
+                            padding,
+                            padding,
+                            padding,
+                            choices == 1 ? padding : 4,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _dragMotion(
-                                width: constraints.maxWidth,
-                                motion: motion && choices == 2,
-                                child: _FeaturedPosters(
-                                  works: widget.works,
-                                  selected: widget.selected,
-                                  position: _position,
-                                  onSelect: select,
-                                  onOpen: _openDetail,
-                                  motion: motion,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        info,
+                                        const SizedBox(height: 24),
+                                        actions,
+                                      ],
+                                    ),
+                                  ),
+                                  if (backdrop == null) ...[
+                                    const SizedBox(width: 32),
+                                    SizedBox(
+                                      width: posterWidth,
+                                      child: AspectRatio(
+                                        aspectRatio: 2 / 3,
+                                        child: GestureDetector(
+                                          onTap: _openDetail,
+                                          child: AnimatedSwitcher(
+                                            duration: motion
+                                                ? ReeloMotion.standard
+                                                : Duration.zero,
+                                            layoutBuilder: (child, _) =>
+                                                child ??
+                                                const SizedBox.shrink(),
+                                            child: HeroMode(
+                                              enabled: motion,
+                                              child: Hero(
+                                                tag: 'poster-${current.id}',
+                                                child: PosterArtwork(
+                                                  key: ValueKey(current.id),
+                                                  work: current,
+                                                  showMetadata: false,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    SizedBox(width: constraints.maxWidth * .41),
+                                ],
                               ),
-                              const SizedBox(height: 16),
-                              Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: padding,
+                              if (choices > 1)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: tabs,
                                 ),
-                                child: Column(
-                                  children: [
-                                    info,
-                                    const SizedBox(height: 14),
-                                    actions,
-                                  ],
-                                ),
-                              ),
-                              if (choices > 1) Center(child: tabs),
                             ],
                           ),
                         ),
@@ -783,175 +967,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                   ),
                 ),
               );
-            }
-            final posterWidth = (constraints.maxWidth * .27).clamp(96.0, 224.0);
-            return _dragMotion(
-              width: constraints.maxWidth,
-              motion: motion,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: .06),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: .22),
-                      blurRadius: 24,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: radius,
-                  child: Stack(
-                    alignment: Alignment.centerLeft,
-                    children: [
-                      Positioned.fill(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ColoredBox(color: panel),
-                            if (backdrop == null && current.posterUrl != null)
-                              Positioned.fill(
-                                left: constraints.maxWidth * .3,
-                                child: Opacity(
-                                  opacity: .38,
-                                  child: ImageFiltered(
-                                    imageFilter: ui.ImageFilter.blur(
-                                      sigmaX: 20,
-                                      sigmaY: 20,
-                                      tileMode: ui.TileMode.clamp,
-                                    ),
-                                    child: _WorkImage(
-                                      work: current,
-                                      showLoadingIndicator: false,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (backdrop == null)
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: RadialGradient(
-                                    center: const Alignment(.86, -.55),
-                                    radius: 1.28,
-                                    colors: [
-                                      Color.lerp(
-                                        panel,
-                                        tint,
-                                        .50,
-                                      )!.withValues(alpha: .72),
-                                      panel.withValues(alpha: .94),
-                                    ],
-                                  ),
-                                ),
-                              )
-                            else
-                              AnimatedSwitcher(
-                                duration: motion
-                                    ? ReeloMotion.standard
-                                    : Duration.zero,
-                                layoutBuilder: (child, _) =>
-                                    child ?? const SizedBox.shrink(),
-                                child: KeyedSubtree(
-                                  key: ValueKey(current.id),
-                                  child: _WorkImage(
-                                    work: current,
-                                    asset: backdrop,
-                                    alignment: const Alignment(.5, -.6),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (backdrop != null)
-                        Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  panel,
-                                  panel.withValues(alpha: .92),
-                                  panel.withValues(alpha: .14),
-                                  Colors.transparent,
-                                ],
-                                stops: const [0, .32, .74, 1],
-                              ),
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          padding,
-                          padding,
-                          padding,
-                          choices == 1 ? padding : 4,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      info,
-                                      const SizedBox(height: 24),
-                                      actions,
-                                    ],
-                                  ),
-                                ),
-                                if (backdrop == null) ...[
-                                  const SizedBox(width: 32),
-                                  SizedBox(
-                                    width: posterWidth,
-                                    child: AspectRatio(
-                                      aspectRatio: 2 / 3,
-                                      child: GestureDetector(
-                                        onTap: _openDetail,
-                                        child: AnimatedSwitcher(
-                                          duration: motion
-                                              ? ReeloMotion.standard
-                                              : Duration.zero,
-                                          layoutBuilder: (child, _) =>
-                                              child ?? const SizedBox.shrink(),
-                                          child: HeroMode(
-                                            enabled: motion,
-                                            child: Hero(
-                                              tag: 'poster-${current.id}',
-                                              child: PosterArtwork(
-                                                key: ValueKey(current.id),
-                                                work: current,
-                                                showMetadata: false,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ] else
-                                  SizedBox(width: constraints.maxWidth * .41),
-                              ],
-                            ),
-                            if (choices > 1)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: tabs,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+            },
+          ),
         ),
       ),
     );

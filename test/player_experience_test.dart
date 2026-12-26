@@ -1890,7 +1890,8 @@ void main() {
     await tester.pump();
     expect(session.speeds, [2, 1]);
     await tester.tap(find.byTooltip('播放设置'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('1.25×').hitTestable(), findsOneWidget);
     await tester.tap(find.text('1.25×'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(session.speeds, [2, 1]);
@@ -1914,7 +1915,8 @@ void main() {
     await tester.longPress(find.byKey(const ValueKey('player-video')));
     await tester.pump();
     await tester.tap(find.byTooltip('播放设置'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('1.25×').hitTestable(), findsOneWidget);
     await tester.tap(find.text('1.25×'));
     await tester.pump(const Duration(milliseconds: 300));
     session.restore.completeError(PlatformException(code: 'player_error'));
