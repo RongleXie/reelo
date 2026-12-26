@@ -1435,7 +1435,50 @@ void main() {
       ),
     );
     expect(panel, findsOneWidget);
+    final initialTop = tester.getTopLeft(panel).dy;
+    expect(initialTop, greaterThanOrEqualTo(844));
+    await tester.pump(const Duration(milliseconds: 100));
+    final enteringTop = tester.getTopLeft(panel).dy;
+    expect(enteringTop, lessThan(initialTop));
     await tester.pumpAndSettle();
+    expect(tester.getTopLeft(panel).dy, lessThan(enteringTop));
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 130));
+    expect(tester.getTopLeft(panel).dy, greaterThan(enteringTop));
+    await tester.pumpAndSettle();
+    expect(heading, findsNothing);
+    await tester.tap(find.byTooltip('播放设置'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(find.text('播放倍速'), findsOneWidget);
+    expect(heading, findsNothing);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.text('播放倍速'), findsNothing);
+    expect(backend.opened, hasLength(1));
+  });
+
+  testWidgets('fading controls stop taking taps before removal and wake once', (
+    tester,
+  ) async {
+    setupPlayer();
+    await open(tester, query: '?fullscreen=1');
+    final settings = find.byTooltip('播放设置');
+    final target = tester.getCenter(settings);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(settings, findsOneWidget);
+    expect(settings.hitTestable(), findsNothing);
+    await tester.tapAt(target);
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(find.text('播放倍速'), findsNothing);
+    expect(settings.hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(settings, findsNothing);
   });
 
   testWidgets('episode panel skips its slide with reduced motion', (

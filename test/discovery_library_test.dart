@@ -89,9 +89,14 @@ class _DiscoverySource extends DemoCatalogRepository {
 }
 
 class _ProgressSource extends DemoCatalogRepository {
+  _ProgressSource({this.count = 2, this.total = 88});
+  final int count;
+  final int? total;
+
   Work get work => _sample(
     'progress',
-    count: 2,
+    count: count,
+    total: total,
     episodeDuration: const Duration(seconds: 100),
   );
 
@@ -106,6 +111,7 @@ class _ProgressSource extends DemoCatalogRepository {
 Work _sample(
   String id, {
   int count = 65,
+  int? total = 88,
   String? posterUrl,
   Duration episodeDuration = Duration.zero,
 }) => Work(
@@ -119,7 +125,7 @@ Work _sample(
   badge: '新剧',
   posterUrl: posterUrl,
   isRemote: true,
-  totalEpisodeCount: 88,
+  totalEpisodeCount: total,
   episodes: [
     for (int i = 1; i <= count; i++)
       Episode(
@@ -708,6 +714,33 @@ void main() {
         .single;
     expect(progressBar.value, closeTo(.25, .001));
   });
+
+  for (final (available, total, label) in [
+    (2, 88, '公开 2 / 共 88 集'),
+    (2, 2, '全 2 集'),
+    (2, null, '已公开 2 集'),
+    (0, 88, '公开 0 / 共 88 集'),
+  ]) {
+    testWidgets(
+      'detail shows one accurate availability label for $available of $total',
+      (tester) async {
+        final container = create(
+          _ProgressSource(count: available, total: total),
+        );
+        await showPage(tester, container, '/detail/progress');
+        expect(find.text(label), findsOneWidget);
+        expect(find.text('当前公开 $available 集'), findsNothing);
+        expect(find.textContaining('全剧共'), findsNothing);
+        if (available == 0) {
+          expect(find.text('当前暂无公开剧集。'), findsOneWidget);
+          expect(find.text('刷新选集'), findsOneWidget);
+          expect(find.text('开始观看'), findsNothing);
+        } else {
+          expect(find.text('开始观看'), findsOneWidget);
+        }
+      },
+    );
+  }
 
   testWidgets('detail cover shows saved watch percentage', (tester) async {
     final container = create(_ProgressSource());

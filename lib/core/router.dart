@@ -59,36 +59,44 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/detail/:workId',
-            pageBuilder: (context, state) => CustomTransitionPage<void>(
-              key: state.pageKey,
-              transitionDuration: ReeloMotion.page,
-              reverseTransitionDuration: ReeloMotion.standard,
-              child: DetailPage(
-                workId: HongguoSourceAdapter.canonicalId(
-                  state.pathParameters['workId']!,
+            pageBuilder: (context, state) {
+              final skipMotion =
+                  MediaQuery.disableAnimationsOf(context) ||
+                  ref.read(televisionProvider);
+              return CustomTransitionPage<void>(
+                key: state.pageKey,
+                transitionDuration: skipMotion
+                    ? Duration.zero
+                    : ReeloMotion.page,
+                reverseTransitionDuration: skipMotion
+                    ? Duration.zero
+                    : ReeloMotion.standard,
+                child: DetailPage(
+                  workId: HongguoSourceAdapter.canonicalId(
+                    state.pathParameters['workId']!,
+                  ),
+                  preview: state.extra is Work ? state.extra as Work : null,
                 ),
-                preview: state.extra is Work ? state.extra as Work : null,
-              ),
-              transitionsBuilder:
-                  (context, animation, secondaryAnimation, child) {
-                    if (MediaQuery.disableAnimationsOf(context)) return child;
-                    final curve = CurvedAnimation(
-                      parent: animation,
-                      curve: ReeloMotion.enter,
-                      reverseCurve: ReeloMotion.exit,
-                    );
-                    return ColoredBox(
-                      color: Theme.of(context).scaffoldBackgroundColor,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, .018),
-                          end: Offset.zero,
-                        ).animate(curve),
-                        child: child,
-                      ),
-                    );
-                  },
-            ),
+                transitionsBuilder:
+                    (context, animation, secondaryAnimation, child) {
+                      if (skipMotion) return child;
+                      // A quick back gesture retraces the same path at the current offset.
+                      return ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: SlideTransition(
+                          position:
+                              Tween<Offset>(
+                                    begin: const Offset(0, .018),
+                                    end: Offset.zero,
+                                  )
+                                  .chain(CurveTween(curve: ReeloMotion.enter))
+                                  .animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+              );
+            },
           ),
           GoRoute(
             path: '/play/:workId/:episodeId',

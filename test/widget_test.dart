@@ -185,10 +185,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(discoverPage, findsNothing);
     expect(find.byType(LibraryPage), findsOneWidget);
+    container.read(routerProvider).go('/profile');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 45));
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(find.byType(LibraryPage), findsNothing);
+    expect(discoverPage, findsNothing);
     container.read(routerProvider).go('/');
     await tester.pumpAndSettle();
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byType(LibraryPage), findsNothing);
+    expect(find.byType(ProfilePage), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -1457,7 +1457,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final reducedMotion = television || MediaQuery.disableAnimationsOf(context);
     final controlDuration = reducedMotion
         ? Duration.zero
-        : const Duration(milliseconds: 220);
+        : ReeloMotion.standard;
     if (_locked && ref.read(televisionProvider)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _locked) _unlockFocus.requestFocus();
@@ -1899,40 +1899,26 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   }
 
   Future<T?> _panel<T>(WidgetBuilder builder, {FocusNode? initialFocus}) async {
+    if (_panelOpen) return null;
     unawaited(_setBoost(false));
     _panelOpen = true;
     final attempt = _generation;
     final wasComplete = _completed;
     _hideControls?.cancel();
     try {
+      final television = ref.read(televisionProvider);
+      final reducedMotion =
+          television || MediaQuery.disableAnimationsOf(context);
       final selection = await showGeneralDialog<T>(
         context: context,
         barrierDismissible: true,
         barrierLabel: '关闭',
         barrierColor: Colors.black.withValues(alpha: .58),
-        transitionBuilder: (context, animation, secondaryAnimation, child) {
-          if (ref.read(televisionProvider) ||
-              MediaQuery.disableAnimationsOf(context)) {
-            return child;
-          }
-          final side =
-              MediaQuery.sizeOf(context).width >
-              MediaQuery.sizeOf(context).height;
-          final curve = CurvedAnimation(
-            parent: animation,
-            curve: ReeloMotion.enter,
-            reverseCurve: ReeloMotion.exit,
-          );
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: side ? const Offset(0.08, 0) : const Offset(0, 0.08),
-              end: Offset.zero,
-            ).animate(curve),
-            child: child,
-          );
-        },
+        transitionDuration: reducedMotion ? Duration.zero : ReeloMotion.page,
+        transitionBuilder: (context, animation, secondaryAnimation, child) =>
+            child,
         pageBuilder: (context, animation, secondaryAnimation) {
-          if (ref.read(televisionProvider)) {
+          if (television) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               if (mounted) initialFocus?.requestFocus();
             });
@@ -1945,60 +1931,74 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                   bottomLeft: Radius.circular(24),
                 )
               : const BorderRadius.vertical(top: Radius.circular(24));
+          final panel = Material(
+            color: Theme.of(context).colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: .72),
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              width: side ? 360 : 540,
+              height: side ? double.infinity : null,
+              constraints: BoxConstraints(
+                maxHeight: size.height * (side ? 1 : 0.74),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!side)
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant
+                                .withValues(alpha: .45),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        tooltip: '关闭',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                    builder(context),
+                  ],
+                ),
+              ),
+            ),
+          );
           return SafeArea(
             child: Align(
               alignment: side ? Alignment.centerRight : Alignment.bottomCenter,
-              child: Material(
-                color: Theme.of(context).colorScheme.surface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: radius,
-                  side: BorderSide(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.outlineVariant.withValues(alpha: .72),
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  width: side ? 360 : 540,
-                  height: side ? double.infinity : null,
-                  constraints: BoxConstraints(
-                    maxHeight: size.height * (side ? 1 : 0.74),
-                  ),
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!side)
-                          Center(
-                            child: Container(
-                              width: 36,
-                              height: 4,
-                              margin: const EdgeInsets.only(bottom: 6),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant
-                                    .withValues(alpha: .45),
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                            ),
-                          ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: IconButton(
-                            tooltip: '关闭',
-                            icon: const Icon(Icons.close_rounded),
-                            onPressed: () => Navigator.of(context).pop(),
-                          ),
-                        ),
-                        builder(context),
-                      ],
+              child: reducedMotion
+                  ? panel
+                  : SlideTransition(
+                      position:
+                          Tween<Offset>(
+                                begin: side
+                                    ? const Offset(1, 0)
+                                    : const Offset(0, 1),
+                                end: Offset.zero,
+                              )
+                              .chain(CurveTween(curve: ReeloMotion.enter))
+                              .animate(animation),
+                      child: panel,
                     ),
-                  ),
-                ),
-              ),
             ),
           );
         },
@@ -2246,6 +2246,11 @@ class _FadePresenceState extends State<_FadePresence>
     duration: widget.duration,
     value: widget.visible ? 1 : 0,
   )..addStatusListener(_onStatus);
+  late final _animation = CurvedAnimation(
+    parent: _controller,
+    curve: ReeloMotion.enter,
+    reverseCurve: ReeloMotion.exit,
+  );
   Widget? _child;
 
   @override
@@ -2275,6 +2280,7 @@ class _FadePresenceState extends State<_FadePresence>
 
   @override
   void dispose() {
+    _animation.dispose();
     _controller
       ..removeStatusListener(_onStatus)
       ..dispose();
@@ -2285,11 +2291,6 @@ class _FadePresenceState extends State<_FadePresence>
   Widget build(BuildContext context) {
     final child = _child;
     if (child == null) return const SizedBox.shrink();
-    final animation = CurvedAnimation(
-      parent: _controller,
-      curve: ReeloMotion.enter,
-      reverseCurve: ReeloMotion.exit,
-    );
     return ExcludeFocus(
       excluding: !widget.visible,
       child: ExcludeSemantics(
@@ -2297,12 +2298,12 @@ class _FadePresenceState extends State<_FadePresence>
         child: IgnorePointer(
           ignoring: !widget.visible,
           child: FadeTransition(
-            opacity: animation,
+            opacity: _animation,
             child: SlideTransition(
               position: Tween<Offset>(
                 begin: widget.begin,
                 end: Offset.zero,
-              ).animate(animation),
+              ).animate(_animation),
               child: child,
             ),
           ),

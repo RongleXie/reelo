@@ -132,6 +132,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ] else
                   const SizedBox(height: 12),
                 _FeaturedStage(
+                  key: ObjectKey(data),
                   works: options,
                   selected: _selected,
                   progress: library.progressByWorkId[current.id],
@@ -352,6 +353,7 @@ final _featuredDetailProvider = FutureProvider.autoDispose
 
 class _FeaturedStage extends ConsumerStatefulWidget {
   const _FeaturedStage({
+    super.key,
     required this.works,
     required this.selected,
     required this.onSelect,
@@ -367,18 +369,50 @@ class _FeaturedStage extends ConsumerStatefulWidget {
   ConsumerState<_FeaturedStage> createState() => _FeaturedStageState();
 }
 
-class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
+class _FeaturedStageState extends ConsumerState<_FeaturedStage>
+    with SingleTickerProviderStateMixin {
+  late final _position = AnimationController.unbounded(
+    vsync: this,
+    value: widget.selected.toDouble(),
+  );
   double _drag = 0;
+  double _dragOrigin = 0;
   bool _opening = false;
   int _request = 0;
 
   Work get work => widget.works[widget.selected];
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
+
+  // Dragging moves the artwork only. A release, side tap or indicator tap
+  // commits once, so an interrupted animation can never change the selection.
+  void _select(int index, bool motion) {
+    final count = widget.works.length;
+    final current = _position.value;
+    final delta = (index - current + count / 2) % count - count / 2;
+    if (motion && count >= 3 && delta.abs() <= 1.25 && delta != 0) {
+      _position.animateTo(
+        current + delta,
+        duration: ReeloMotion.page,
+        curve: ReeloMotion.enter,
+      );
+    } else {
+      _position.value = index.toDouble();
+    }
+    if (_drag != 0) setState(() => _drag = 0);
+    if (index != widget.selected) widget.onSelect(index);
+  }
 
   Widget _dragMotion({
     required Widget child,
     required double width,
     required bool motion,
   }) {
+    if (!motion) return child;
     final fraction = width <= 0
         ? 0.0
         : (_drag / width).clamp(-.14, .14).toDouble();
@@ -386,7 +420,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
     return TweenAnimationBuilder<double>(
       key: const ValueKey('featured-drag-motion'),
       tween: Tween<double>(end: fraction),
-      duration: settling && motion ? ReeloMotion.standard : Duration.zero,
+      duration: settling ? ReeloMotion.standard : Duration.zero,
       curve: ReeloMotion.enter,
       builder: (context, value, child) => Transform.translate(
         offset: Offset(value * width, 0),
@@ -486,26 +520,43 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
     final current = work;
     final playAction = _playAction();
     final choices = widget.works.length;
+    void select(int index) => _select(index, motion);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: choices < 2 ? null : (_) => _drag = 0,
+      dragStartBehavior: gestures.DragStartBehavior.down,
+      onHorizontalDragStart: choices < 2
+          ? null
+          : (_) {
+              _drag = 0;
+              _position.stop();
+              _dragOrigin = _position.value;
+            },
       onHorizontalDragUpdate: choices < 2
           ? null
-          : (details) => setState(() => _drag += details.delta.dx),
-      onHorizontalDragCancel: () => setState(() => _drag = 0),
+          : (details) {
+              final width = context.size!.width;
+              if (motion && (width >= 640 || choices == 2)) {
+                setState(() => _drag += details.delta.dx);
+                return;
+              }
+              _drag += details.delta.dx;
+              if (!motion) return;
+              final travel = _drag / _FeaturedPosters.posterWidth(width);
+              _position.value = _dragOrigin - travel.clamp(-1.0, 1.0);
+            },
+      onHorizontalDragCancel: () {
+        if (_drag != 0) select(widget.selected);
+      },
       onHorizontalDragEnd: choices < 2
           ? null
           : (details) {
               final velocity = details.primaryVelocity ?? 0;
               if (_drag.abs() < 36 && velocity.abs() < 250) {
-                setState(() => _drag = 0);
+                select(widget.selected);
                 return;
               }
               final direction = velocity.abs() >= 250 ? velocity : _drag;
-              setState(() => _drag = 0);
-              widget.onSelect(
-                (widget.selected + (direction < 0 ? 1 : -1)) % choices,
-              );
+              select((widget.selected + (direction < 0 ? 1 : -1)) % choices);
             },
       child: CoverLight(
         work: current,
@@ -544,7 +595,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
               ),
             );
             final actions = Wrap(
-              spacing: 8,
+              alignment: wide ? WrapAlignment.start : WrapAlignment.center,
+              spacing: wide ? 8 : 16,
               runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
@@ -552,7 +604,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                   onPressed: _opening ? null : _play,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(44, 44),
-                    padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 14),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: wide || large ? 20 : 24,
+                    ),
                     backgroundColor: Theme.of(context).colorScheme.primary,
                     foregroundColor: Theme.of(context).colorScheme.onPrimary,
                     shape: const StadiumBorder(),
@@ -598,11 +652,11 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           shape: const CircleBorder(),
                           foregroundColor: Colors.white,
                         ),
-                        onPressed: () => widget.onSelect(i),
+                        onPressed: () => select(i),
                         child: AnimatedContainer(
                           duration: motion ? ReeloMotion.fast : Duration.zero,
                           height: 4,
-                          width: i == widget.selected ? 25 : 10,
+                          width: i == widget.selected ? 22 : 6,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(3),
                             color: i == widget.selected
@@ -620,130 +674,111 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
             final padding = wide ? 32.0 : 16.0;
             if (!wide) {
               final ambient = current.featureAsset ?? current.posterAsset;
-              final foregroundWidth = (constraints.maxWidth * .50).clamp(
-                144.0,
-                192.0,
-              );
-              return _dragMotion(
-                width: constraints.maxWidth,
-                motion: motion,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: .06),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: .20),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: .06),
                   ),
-                  child: ClipRRect(
-                    borderRadius: radius,
-                    child: AnimatedSize(
-                      duration: motion ? ReeloMotion.standard : Duration.zero,
-                      curve: ReeloMotion.enter,
-                      alignment: Alignment.topCenter,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(child: ColoredBox(color: panel)),
-                          if (ambient != null ||
-                              (current.posterUrl?.isNotEmpty ?? false))
-                            Positioned.fill(
-                              child: AnimatedSwitcher(
-                                duration: motion
-                                    ? ReeloMotion.standard
-                                    : Duration.zero,
-                                layoutBuilder: (child, _) =>
-                                    child ?? const SizedBox.shrink(),
-                                child: Opacity(
-                                  key: ValueKey('${current.id}-mobile-ambient'),
-                                  opacity: .40,
-                                  child: ImageFiltered(
-                                    imageFilter: ui.ImageFilter.blur(
-                                      sigmaX: 22,
-                                      sigmaY: 22,
-                                      tileMode: ui.TileMode.clamp,
-                                    ),
-                                    child: _WorkImage(
-                                      work: current,
-                                      asset: ambient,
-                                      showLoadingIndicator: false,
-                                    ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: .20),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: AnimatedSize(
+                    duration: motion ? ReeloMotion.standard : Duration.zero,
+                    curve: ReeloMotion.enter,
+                    alignment: Alignment.topCenter,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: ColoredBox(color: panel)),
+                        if (ambient != null ||
+                            (current.posterUrl?.isNotEmpty ?? false))
+                          Positioned.fill(
+                            child: AnimatedSwitcher(
+                              duration: motion
+                                  ? ReeloMotion.standard
+                                  : Duration.zero,
+                              layoutBuilder: (child, _) =>
+                                  child ?? const SizedBox.shrink(),
+                              child: Opacity(
+                                key: ValueKey('${current.id}-mobile-ambient'),
+                                opacity: .40,
+                                child: ImageFiltered(
+                                  imageFilter: ui.ImageFilter.blur(
+                                    sigmaX: 22,
+                                    sigmaY: 22,
+                                    tileMode: ui.TileMode.clamp,
+                                  ),
+                                  child: _WorkImage(
+                                    work: current,
+                                    asset: ambient,
+                                    showLoadingIndicator: false,
                                   ),
                                 ),
                               ),
                             ),
-                          const Positioned.fill(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  stops: [0, .38, .68, 1],
-                                  colors: [
-                                    Color(0x16090B0F),
-                                    Color(0x22090B0F),
-                                    Color(0xC7090B0F),
-                                    Color(0xF7090B0F),
+                          ),
+                        const Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [0, .38, .68, 1],
+                                colors: [
+                                  Color(0x16090B0F),
+                                  Color(0x22090B0F),
+                                  Color(0xC7090B0F),
+                                  Color(0xF7090B0F),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: 20,
+                            bottom: choices > 1 ? 2 : 20,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _dragMotion(
+                                width: constraints.maxWidth,
+                                motion: motion && choices == 2,
+                                child: _FeaturedPosters(
+                                  works: widget.works,
+                                  selected: widget.selected,
+                                  position: _position,
+                                  onSelect: select,
+                                  onOpen: _openDetail,
+                                  motion: motion,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: padding,
+                                ),
+                                child: Column(
+                                  children: [
+                                    info,
+                                    const SizedBox(height: 14),
+                                    actions,
                                   ],
                                 ),
                               ),
-                            ),
+                              if (choices > 1) Center(child: tabs),
+                            ],
                           ),
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              padding,
-                              16,
-                              padding,
-                              choices > 1 ? 4 : 16,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Center(
-                                  child: SizedBox(
-                                    width: foregroundWidth,
-                                    child: AspectRatio(
-                                      aspectRatio: 2 / 3,
-                                      child: GestureDetector(
-                                        onTap: _openDetail,
-                                        child: HeroMode(
-                                          enabled: motion,
-                                          child: Hero(
-                                            tag: 'poster-${current.id}',
-                                            child: PosterArtwork(
-                                              key: ValueKey(
-                                                '${current.id}-mobile',
-                                              ),
-                                              work: current,
-                                              showMetadata: false,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                info,
-                                const SizedBox(height: 10),
-                                actions,
-                                if (choices > 1) ...[
-                                  const SizedBox(height: 2),
-                                  Align(
-                                    alignment: Alignment.center,
-                                    child: tabs,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -777,6 +812,24 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
                           fit: StackFit.expand,
                           children: [
                             ColoredBox(color: panel),
+                            if (backdrop == null && current.posterUrl != null)
+                              Positioned.fill(
+                                left: constraints.maxWidth * .3,
+                                child: Opacity(
+                                  opacity: .38,
+                                  child: ImageFiltered(
+                                    imageFilter: ui.ImageFilter.blur(
+                                      sigmaX: 20,
+                                      sigmaY: 20,
+                                      tileMode: ui.TileMode.clamp,
+                                    ),
+                                    child: _WorkImage(
+                                      work: current,
+                                      showLoadingIndicator: false,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (backdrop == null)
                               DecoratedBox(
                                 decoration: BoxDecoration(
@@ -905,6 +958,106 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage> {
   }
 }
 
+class _FeaturedPosters extends StatelessWidget {
+  const _FeaturedPosters({
+    required this.works,
+    required this.selected,
+    required this.position,
+    required this.onSelect,
+    required this.onOpen,
+    required this.motion,
+  });
+
+  final List<Work> works;
+  final int selected;
+  final Animation<double> position;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onOpen;
+  final bool motion;
+
+  static double posterWidth(double width) => width.clamp(0.0, 380.0) * .55;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = posterWidth(constraints.maxWidth);
+      return Center(
+        child: SizedBox(
+          width: 380,
+          height: width * 1.5,
+          child: ClipRect(
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                for (var i = 0; i < works.length; i++)
+                  if (i == selected || works.length >= 3) _poster(i, width),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _poster(int index, double width) {
+    final work = works[index];
+    final active = index == selected;
+    return AnimatedBuilder(
+      key: ValueKey(work.id),
+      animation: position,
+      child: SizedBox(
+        width: width,
+        height: width * 1.5,
+        child: Semantics(
+          button: true,
+          label: active ? '查看《${work.title}》详情' : '切换到《${work.title}》',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: active ? onOpen : () => onSelect(index),
+            child: active
+                ? HeroMode(
+                    enabled: motion,
+                    child: Hero(
+                      tag: 'poster-${work.id}',
+                      child: PosterArtwork(
+                        key: ValueKey('${work.id}-mobile'),
+                        work: work,
+                        showMetadata: false,
+                      ),
+                    ),
+                  )
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: _WorkImage(
+                      work: work,
+                      asset: work.posterAsset,
+                      showLoadingIndicator: false,
+                    ),
+                  ),
+          ),
+        ),
+      ),
+      builder: (context, child) {
+        // Wrap outside the clipped viewport. Each work has a single element.
+        final center = motion && works.length >= 3
+            ? position.value
+            : selected.toDouble();
+        final half = works.length / 2;
+        final offset = (index - center + half) % works.length - half;
+        if (offset.abs() >= 1.5) return const SizedBox.shrink();
+        final distance = offset.abs().clamp(0.0, 1.0);
+        return Transform.translate(
+          offset: Offset(offset * width, 0),
+          child: Transform.scale(
+            scale: 1 - .16 * distance,
+            child: Opacity(opacity: 1 - .38 * distance, child: child),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _FeaturedCopy extends StatelessWidget {
   const _FeaturedCopy({
     required this.work,
@@ -927,9 +1080,12 @@ class _FeaturedCopy extends StatelessWidget {
     final progressFraction = progress?.fraction ?? 0;
     final hasProgress = progressFraction > 0 && progressFraction < 1;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       children: [
         Wrap(
+          alignment: wide ? WrapAlignment.start : WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 8,
           runSpacing: 4,
@@ -961,6 +1117,7 @@ class _FeaturedCopy extends StatelessWidget {
         SizedBox(height: wide ? 14 : 9),
         Text(
           work.title,
+          textAlign: wide ? TextAlign.start : TextAlign.center,
           maxLines: large ? 3 : 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -1042,7 +1199,7 @@ class _FeaturedCopy extends StatelessWidget {
                 );
               }
               return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   label,
                   const SizedBox(height: 4),
@@ -1052,15 +1209,15 @@ class _FeaturedCopy extends StatelessWidget {
             },
           ),
         ],
-        if (!large && summary.isNotEmpty) ...[
-          SizedBox(height: wide ? 14 : 10),
+        if (wide && !large && summary.isNotEmpty) ...[
+          const SizedBox(height: 14),
           Text(
             summary,
-            maxLines: wide ? 2 : 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: const Color(0xFFE6E5EB),
-              fontSize: wide ? 15 : 13,
+            style: const TextStyle(
+              color: Color(0xFFE6E5EB),
+              fontSize: 15,
               height: 1.5,
             ),
           ),

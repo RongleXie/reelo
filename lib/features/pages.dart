@@ -1847,6 +1847,8 @@ class DetailPage extends ConsumerStatefulWidget {
 }
 
 class _DetailPageState extends ConsumerState<DetailPage> {
+  // Keep the in-flight Hero mounted as the preview gives way to the full page.
+  final _coverKey = GlobalKey();
   late Future<Work?> _work;
   bool _expanded = false;
   Future<List<Work>>? _related;
@@ -1940,7 +1942,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               children: [
                 const _PageBack(),
                 if (preview != null && preview.id == widget.workId)
-                  _DetailCover(work: preview),
+                  _DetailCover(key: _coverKey, work: preview, preview: true),
                 const _CatalogSkeleton(showHero: false),
               ],
             ),
@@ -1969,7 +1971,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _DetailCover(work: work, progress: saved),
+            _DetailCover(key: _coverKey, work: work, progress: saved),
             const SizedBox(height: 22),
             _DetailActions(
               work: work,
@@ -2020,7 +2022,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           work: work,
           selectedId: library.progressByWorkId[work.id]?.episodeId,
         );
-        return ReeloPage(
+        final page = ReeloPage(
           bottomPadding: 32,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2097,27 +2099,65 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             ],
           ),
         );
+        final dark = Theme.of(context).brightness == Brightness.dark;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Align(
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                width: double.infinity,
+                height: 480,
+                child: CoverLight(
+                  work: work,
+                  builder: (context, tint) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(-.62, -.65),
+                        radius: 1.04,
+                        colors: [
+                          tint.withValues(alpha: dark ? .24 : .13),
+                          tint.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            page,
+          ],
+        );
       },
     );
   }
 }
 
 class _DetailCover extends StatelessWidget {
-  const _DetailCover({required this.work, this.progress});
+  const _DetailCover({
+    super.key,
+    required this.work,
+    this.progress,
+    this.preview = false,
+  });
 
   final Work work;
   final WatchProgress? progress;
+  final bool preview;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final colors = Theme.of(context).colorScheme;
-      final episodeLabel =
-          work.isRemote &&
-              work.totalEpisodeCount != null &&
-              work.episodes.length < work.totalEpisodeCount!
-          ? '公开 ${work.episodes.length} / 共 ${work.totalEpisodeCount} 集'
-          : _workEpisodeLabel(work);
+      final total = work.totalEpisodeCount;
+      final available = work.episodes.length;
+      final episodeLabel = switch (total) {
+        _ when preview => _featuredEpisodeLabel(work),
+        null when work.isRemote => '已公开 $available 集',
+        final int count when work.isRemote && available < count =>
+          '公开 $available / 共 $count 集',
+        _ => _workEpisodeLabel(work),
+      };
       final imageWidth =
           (constraints.maxWidth > 420 ? 132.0 : constraints.maxWidth * 0.34)
               .clamp(104.0, 150.0);
@@ -2149,42 +2189,25 @@ class _DetailCover extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          work.sourceName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colors.primary,
-                            letterSpacing: .4,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        width: 3,
-                        height: 3,
-                        decoration: BoxDecoration(
+                      Text(
+                        work.sourceName,
+                        style: TextStyle(
+                          fontSize: 12,
                           color: colors.primary,
-                          shape: BoxShape.circle,
+                          letterSpacing: .4,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          episodeLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
+                      Text(
+                        episodeLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -2253,14 +2276,7 @@ class _DetailCover extends StatelessWidget {
                         ),
                       ),
                     ],
-                  ] else if (work.isRemote && work.totalEpisodeCount != null)
-                    Text(
-                      '当前公开 ${work.episodes.length} 集',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+                  ],
                 ],
               ),
             ),
@@ -2484,7 +2500,8 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
               ),
           ],
         ),
-        if (widget.work.isRemote &&
+        if (widget.onSelect != null &&
+            widget.work.isRemote &&
             widget.work.totalEpisodeCount != null &&
             widget.work.totalEpisodeCount! > episodes.length)
           Padding(

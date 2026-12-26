@@ -115,6 +115,167 @@ void main() {
     },
   );
 
+  testWidgets(
+    'only the centered poster opens details and survives a quick pop',
+    (tester) async {
+      final container = await _openHome(tester);
+      final center = tester.getCenter(
+        find.byKey(const ValueKey('summer-letter-mobile')),
+      );
+      await tester.tapAt(center + const Offset(137, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(
+        find.byKey(const ValueKey('summer-letter-featured-copy')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('rain-echo-featured-copy')),
+        findsOneWidget,
+      );
+      expect(find.byType(DetailPage), findsNothing);
+      await tester.pumpAndSettle();
+      final active = find.byKey(const ValueKey('rain-echo-mobile'));
+      expect(tester.getCenter(active), center);
+      final heroes = tester
+          .widgetList<Hero>(find.byType(Hero))
+          .map((hero) => hero.tag);
+      expect(heroes.toSet().length, heroes.length);
+      expect(heroes, contains('poster-rain-echo'));
+      await tester.tap(active);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(
+        tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+        'rain-echo',
+      );
+      expect(find.text('查看详情').hitTestable(), findsNothing);
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailPage), findsNothing);
+      expect(active.hitTestable(), findsOneWidget);
+      expect(find.text('查看详情').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a drag can reverse an indicator change and wrap in both directions',
+    (tester) async {
+      await _openHome(tester, saved: 'summer-letter-02');
+      final active = find.byKey(const ValueKey('summer-letter-mobile'));
+      final center = tester.getCenter(active);
+      final drag = await tester.startGesture(center);
+      await drag.moveBy(const Offset(-70, 0));
+      await tester.pump();
+      expect(tester.getCenter(active).dx, lessThan(center.dx));
+      expect(find.text('续看第 2 集'), findsOneWidget);
+      await drag.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(active), center);
+      await tester.tap(find.byTooltip('雨夜回声'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      await tester.dragFrom(center, const Offset(105, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(active), center);
+      expect(find.text('续看第 2 集'), findsOneWidget);
+      await tester.dragFrom(center, const Offset(110, 0));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('city-blueprint-mobile')),
+        findsOneWidget,
+      );
+      expect(find.text('续看第 2 集'), findsNothing);
+      await tester.dragFrom(center, const Offset(-110, 0));
+      await tester.pumpAndSettle();
+      expect(active, findsOneWidget);
+      await tester.tap(find.text('续看第 2 集'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PlayerPage>(find.byType(PlayerPage)).episodeId,
+        'summer-letter-02',
+      );
+    },
+  );
+
+  testWidgets(
+    'refresh can reorder and shrink the poster list with reduced motion',
+    (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final works = await DemoCatalogRepository().featured();
+      final source = _ChangingCatalog(works);
+      await _openHome(tester, source: source);
+      final center = tester.getCenter(
+        find.byKey(const ValueKey('summer-letter-mobile')),
+      );
+      await tester.tap(find.byTooltip('雨夜回声'));
+      await tester.pump();
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('rain-echo-mobile'))),
+        center,
+      );
+      await tester.pumpAndSettle();
+      Future<void> refresh(List<Work> next) async {
+        source.items = next;
+        await tester.drag(find.text('本期主推'), const Offset(0, 360));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await refresh(works.reversed.toList());
+      expect(
+        find.byKey(const ValueKey('city-blueprint-mobile')),
+        findsOneWidget,
+      );
+      await refresh(works.take(2).toList());
+      await tester.dragFrom(center, const Offset(-85, 0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rain-echo-mobile')), findsOneWidget);
+      await refresh([works.first]);
+      await tester.dragFrom(center, const Offset(-85, 0));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('summer-letter-mobile')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('夏风有信'), findsNothing);
+      await refresh([]);
+      expect(find.text('好戏正在准备'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a fourth work can be chosen while the first play request is pending',
+    (tester) async {
+      final source = _PendingDetailCatalog();
+      final works = await DemoCatalogRepository().featured();
+      final extra = (await _FeaturedMetadataCatalog().featured()).single;
+      source.recommendations = [...works, extra];
+      await _openHome(tester, source: source);
+      await tester.tap(find.text('立即播放'));
+      await tester.pump();
+      await tester.tap(find.byTooltip(extra.title));
+      await tester.pumpAndSettle();
+      source.pending.complete(works.first);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerPage), findsNothing);
+      expect(find.byKey(const ValueKey('featured-mobile')), findsOneWidget);
+      expect(
+        tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+        extra.id,
+      );
+      expect(
+        find.byKey(const ValueKey('summer-letter-mobile-ambient')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('featured copy shows the catalog total and saved progress', (
     tester,
   ) async {
@@ -413,8 +574,28 @@ void main() {
   );
 }
 
+class _ChangingCatalog extends DemoCatalogRepository
+    implements RefreshableCatalog {
+  _ChangingCatalog(this.items);
+  List<Work> items;
+
+  @override
+  Future<List<Work>> featured() async => items;
+
+  @override
+  Future<List<Work>> refreshFeatured() => featured();
+
+  @override
+  Future<Work?> refreshWork(String workId) => findWork(workId);
+}
+
 class _PendingDetailCatalog extends DemoCatalogRepository {
   final pending = Completer<Work?>();
+  List<Work>? recommendations;
+
+  @override
+  Future<List<Work>> featured() async =>
+      recommendations ?? await super.featured();
 
   @override
   Future<Work?> findWork(String workId) => pending.future;
