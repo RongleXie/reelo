@@ -2410,6 +2410,20 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
   bool _reverse = false;
   int? _page;
 
+  void _locateCurrent({bool reverse = false}) {
+    setState(() {
+      if (reverse) _reverse = !_reverse;
+      _page = null;
+    });
+    // The dialog is above the shell's directional MediaQuery. Restore the
+    // player's own focus node after the selected tile has moved or remounted.
+    final focus = widget.selectedFocusNode;
+    if (focus == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && focus.context != null) focus.requestFocus();
+    });
+  }
+
   @override
   void didUpdateWidget(_EpisodeSelection oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -2457,25 +2471,13 @@ class _EpisodeSelectionState extends State<_EpisodeSelection> {
               Wrap(
                 children: [
                   TextButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _reverse = !_reverse;
-                        _page = null;
-                      });
-                      if (widget.selectedFocusNode != null &&
-                          MediaQuery.navigationModeOf(context) ==
-                              NavigationMode.directional) {
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted) widget.selectedFocusNode?.requestFocus();
-                        });
-                      }
-                    },
+                    onPressed: () => _locateCurrent(reverse: true),
                     icon: const Icon(Icons.swap_vert_rounded),
                     label: Text(_reverse ? '恢复正序' : '倒序'),
                   ),
                   if (current >= 0 && pages > 1)
                     TextButton(
-                      onPressed: () => setState(() => _page = null),
+                      onPressed: _locateCurrent,
                       child: const Text('定位当前集'),
                     ),
                 ],

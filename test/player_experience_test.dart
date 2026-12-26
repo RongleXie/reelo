@@ -327,6 +327,7 @@ class _LifecycleSession extends FakePlayerSession {
 class _Sessions implements PlayerBackend {
   final opened = <FakePlayerSession>[];
   final openedAssets = <MediaAsset>[];
+  final previousStatesAtOpen = <PlayerStatus>[];
   FakePlayerSession? firstSession;
   bool fail = false;
   bool delayRestore = false;
@@ -338,9 +339,9 @@ class _Sessions implements PlayerBackend {
   }) async {
     if (fail) throw TimeoutException('offline');
     openedAssets.add(asset);
-    for (final previous in opened) {
-      expect(previous.currentEvent.status, PlayerStatus.disposed);
-    }
+    // Capture synchronously, then assert outside the async player callback.
+    // The page catches open errors and would hide a failure inside this fake.
+    previousStatesAtOpen.addAll(opened.map((s) => s.currentEvent.status));
     if (opened.isEmpty && firstSession != null) {
       opened.add(firstSession!);
       return firstSession!;
@@ -430,6 +431,9 @@ void main() {
     messenger.setMockMethodCallHandler(storage, (_) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(storage, null));
     backend = _Sessions();
+    addTearDown(() {
+      expect(backend.previousStatesAtOpen, everyElement(PlayerStatus.disposed));
+    });
     container = ProviderContainer(
       overrides: [
         catalogRepositoryProvider.overrideWithValue(
@@ -677,6 +681,7 @@ void main() {
         reason: 'the old session must stop on release of the second drag',
       );
       await tester.pumpAndSettle();
+      expect(find.text('重试'), findsNothing, reason: 'slow drag failed to open');
       expect(
         backend.opened,
         hasLength(2),
@@ -1603,6 +1608,11 @@ void main() {
           reason: 'release after $travel px at $velocity px/s',
         );
         await tester.pumpAndSettle();
+        expect(
+          find.text('重试'),
+          findsNothing,
+          reason: 'drag $distance failed to open',
+        );
         expect(
           backend.opened,
           hasLength(count),
