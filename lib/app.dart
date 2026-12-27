@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/browser_motion.dart'
+    if (dart.library.js_interop) 'core/browser_motion_web.dart';
 import 'core/router.dart';
 import 'core/providers.dart';
 import 'core/theme.dart';
@@ -19,9 +21,11 @@ class ReeloApp extends ConsumerWidget {
           ? reeloLightTheme
           : reeloTheme,
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => _StartupReveal(
-        television: television,
-        child: child ?? const SizedBox.shrink(),
+      builder: (context, child) => withBrowserMotionPreference(
+        _StartupReveal(
+          television: television,
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -68,7 +72,6 @@ class _StartupRevealState extends State<_StartupReveal>
   Widget build(BuildContext context) {
     final reducedMotion =
         widget.television || MediaQuery.disableAnimationsOf(context);
-    if (reducedMotion) return widget.child;
     final theme = Theme.of(context);
     final surface = theme.scaffoldBackgroundColor;
     final ink = theme.colorScheme.onSurface;
@@ -76,44 +79,45 @@ class _StartupRevealState extends State<_StartupReveal>
       fit: StackFit.expand,
       children: [
         widget.child,
-        IgnorePointer(
-          child: FadeTransition(
-            opacity: _fade,
-            child: ColoredBox(
-              color: surface,
-              child: Center(
-                child: ScaleTransition(
-                  scale: _scale,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Reelo',
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 30,
-                          height: 1.05,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1.5,
+        if (!reducedMotion)
+          IgnorePointer(
+            child: FadeTransition(
+              opacity: _fade,
+              child: ColoredBox(
+                color: surface,
+                child: Center(
+                  child: ScaleTransition(
+                    scale: _scale,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'Reelo',
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 30,
+                            height: 1.05,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -1.5,
+                          ),
                         ),
-                      ),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        margin: const EdgeInsets.only(left: 3, bottom: 4),
-                        decoration: const BoxDecoration(
-                          color: reeloAccent,
-                          shape: BoxShape.circle,
+                        Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(left: 3, bottom: 4),
+                          decoration: const BoxDecoration(
+                            color: reeloAccent,
+                            shape: BoxShape.circle,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

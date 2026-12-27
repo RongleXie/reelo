@@ -445,6 +445,41 @@ void main() {
     },
   );
 
+  testWidgets('only the chosen poster pairs across nested detail routes', (
+    tester,
+  ) async {
+    final source = _DiscoverySource();
+    final container = create(source);
+    await showPage(tester, container, '/');
+
+    Set<Object> tags() => tester
+        .widgetList<Hero>(find.byType(Hero))
+        .map((hero) => hero.tag)
+        .toSet();
+
+    final home = tags();
+    final first = source.results.first.id;
+    final second = source.results[1].id;
+    expect(home, contains('poster-$second'));
+    await tap(tester, find.byKey(ValueKey('$first-mobile')));
+    final detail = tags();
+    expect(home.intersection(detail), {'poster-$first'});
+
+    final related = find.byType(PosterCard);
+    final nextTag = tester
+        .widget<Hero>(find.descendant(of: related, matching: find.byType(Hero)))
+        .tag;
+    await tap(tester, related);
+    expect(tags().intersection(detail), {nextTag});
+    expect(tester.widget<DetailPage>(find.byType(DetailPage)).workId, second);
+    await tap(tester, find.text('返回'));
+    expect(tags(), detail);
+    expect(find.text('片库'), findsNothing);
+    await tap(tester, find.text('返回'));
+    expect(tags(), home);
+    expect(find.text('片库').hitTestable(), findsOneWidget);
+  });
+
   testWidgets(
     'related detail returns to expanded synopsis and copies the selected series URL',
     (tester) async {

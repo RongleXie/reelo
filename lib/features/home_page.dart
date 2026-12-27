@@ -451,7 +451,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
       _request++;
       setState(() => _opening = false);
     }
-    context.push('/detail/${work.id}', extra: work);
+    PosterPreview(work).open(context);
   }
 
   Future<void> _play() async {
@@ -939,7 +939,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                                               enabled: motion,
                                               child: Hero(
                                                 createRectTween: _posterRect,
-                                                tag: 'poster-${current.id}',
+                                                tag: PosterPreview(current).tag,
                                                 child: PosterArtwork(
                                                   key: ValueKey(current.id),
                                                   work: current,
@@ -1037,7 +1037,7 @@ class _FeaturedPosters extends StatelessWidget {
                     enabled: motion,
                     child: Hero(
                       createRectTween: _posterRect,
-                      tag: 'poster-${work.id}',
+                      tag: PosterPreview(work).tag,
                       child: PosterArtwork(
                         key: ValueKey('${work.id}-mobile'),
                         work: work,

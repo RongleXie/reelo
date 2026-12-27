@@ -1837,10 +1837,16 @@ class _ProfileStat extends StatelessWidget {
 }
 
 class DetailPage extends ConsumerStatefulWidget {
-  const DetailPage({super.key, required this.workId, this.preview});
+  const DetailPage({
+    super.key,
+    required this.workId,
+    this.preview,
+    this.posterTag,
+  });
 
   final String workId;
   final Work? preview;
+  final Object? posterTag;
 
   @override
   ConsumerState<DetailPage> createState() => _DetailPageState();
@@ -1849,9 +1855,13 @@ class DetailPage extends ConsumerStatefulWidget {
 class _DetailPageState extends ConsumerState<DetailPage> {
   // Keep the in-flight Hero mounted as the preview gives way to the full page.
   final _coverKey = GlobalKey();
+  final _relatedScope = UniqueKey();
   late Future<Work?> _work;
   bool _expanded = false;
   Future<List<Work>>? _related;
+
+  Object? get _posterTag =>
+      widget.preview?.id == widget.workId ? widget.posterTag : null;
 
   Future<List<Work>> _recommendations(Work work) async {
     final catalog = ref.read(catalogRepositoryProvider);
@@ -1940,7 +1950,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             return _layout(
               context,
               preview,
-              info: _DetailCover(key: _coverKey, work: preview, preview: true),
+              info: _DetailCover(
+                key: _coverKey,
+                work: preview,
+                posterTag: _posterTag,
+                preview: true,
+              ),
             );
           }
           return const ReeloPage(
@@ -1973,7 +1988,12 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final info = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _DetailCover(key: _coverKey, work: work, progress: saved),
+            _DetailCover(
+              key: _coverKey,
+              work: work,
+              posterTag: _posterTag,
+              progress: saved,
+            ),
             const SizedBox(height: 22),
             _DetailActions(
               work: work,
@@ -2075,7 +2095,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           ),
           const SizedBox(height: 16),
           _DetailReveal(
-            hasPreview: widget.preview?.id == work.id,
+            hasFlight: _posterTag != null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -2111,7 +2131,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                           const SizedBox(height: 28),
                           const _SectionHeading(title: '同题材好剧'),
                           const SizedBox(height: 12),
-                          _WorkRow(works: related),
+                          _WorkRow(works: related, posterScope: _relatedScope),
                         ],
                       );
                     },
@@ -2157,15 +2177,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 // The poster flies in the Navigator overlay. Keep the route surface, light and
 // back action in place while its landing area is still occupied by the poster.
 class _DetailReveal extends StatelessWidget {
-  const _DetailReveal({required this.hasPreview, required this.child});
+  const _DetailReveal({required this.hasFlight, required this.child});
 
-  final bool hasPreview;
+  final bool hasFlight;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final animation = ModalRoute.of(context)?.animation;
-    if (!hasPreview ||
+    if (!hasFlight ||
         animation == null ||
         MediaQuery.disableAnimationsOf(context)) {
       return child;
@@ -2199,11 +2219,13 @@ class _DetailCover extends StatelessWidget {
   const _DetailCover({
     super.key,
     required this.work,
+    required this.posterTag,
     this.progress,
     this.preview = false,
   });
 
   final Work work;
+  final Object? posterTag;
   final WatchProgress? progress;
   final bool preview;
 
@@ -2236,10 +2258,12 @@ class _DetailCover extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 2 / 3,
               child: HeroMode(
-                enabled: !MediaQuery.disableAnimationsOf(context),
+                enabled:
+                    posterTag != null &&
+                    !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
                   createRectTween: _posterRect,
-                  tag: 'poster-${work.id}',
+                  tag: posterTag ?? PosterPreview(work).tag,
                   child: PosterArtwork(work: work, showMetadata: false),
                 ),
               ),
@@ -2754,9 +2778,10 @@ class _WorkGrid extends ConsumerWidget {
 }
 
 class _WorkRow extends StatelessWidget {
-  const _WorkRow({required this.works});
+  const _WorkRow({required this.works, this.posterScope});
 
   final List<Work> works;
+  final Key? posterScope;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -2775,6 +2800,7 @@ class _WorkRow extends StatelessWidget {
             child: PosterCard(
               key: ValueKey(works[index].id),
               work: works[index],
+              posterScope: posterScope,
             ),
           ),
         ),
@@ -2784,12 +2810,14 @@ class _WorkRow extends StatelessWidget {
 }
 
 class PosterCard extends ConsumerWidget {
-  const PosterCard({super.key, required this.work});
+  const PosterCard({super.key, required this.work, this.posterScope});
 
   final Work work;
+  final Key? posterScope;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final poster = PosterPreview(work, scope: posterScope);
     final colors = Theme.of(context).colorScheme;
     final progress = ref.watch(
       libraryProvider.select((library) => library.progressByWorkId[work.id]),
@@ -2822,7 +2850,7 @@ class PosterCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         focusColor: colors.primary.withValues(alpha: .14),
         hoverColor: colors.primary.withValues(alpha: .06),
-        onTap: () => context.push('/detail/${work.id}', extra: work),
+        onTap: () => poster.open(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -2832,7 +2860,7 @@ class PosterCard extends ConsumerWidget {
                 enabled: !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
                   createRectTween: _posterRect,
-                  tag: 'poster-${work.id}',
+                  tag: poster.tag,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: Stack(

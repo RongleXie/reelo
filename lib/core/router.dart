@@ -17,6 +17,21 @@ final televisionProvider = Provider<bool>((ref) {
 
 const _detailRouteName = 'detail';
 
+/// Only the selected poster should pair with the next route. A related shelf
+/// can contain the same works as the home page or an earlier detail page.
+class PosterPreview {
+  const PosterPreview(this.work, {this.scope});
+
+  final Work work;
+  final Key? scope;
+
+  Object get tag => scope == null ? 'poster-${work.id}' : (scope, work.id);
+
+  void open(BuildContext context) {
+    context.push('/detail/${work.id}', extra: this);
+  }
+}
+
 class _DetailObserver extends NavigatorObserver with ChangeNotifier {
   final _routes = <TransitionRoute<dynamic>>{};
 
@@ -97,6 +112,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: '/detail/:workId',
             pageBuilder: (context, state) {
+              final extra = state.extra;
+              final poster = extra is PosterPreview ? extra : null;
               final skipMotion =
                   MediaQuery.disableAnimationsOf(context) ||
                   ref.read(televisionProvider);
@@ -113,7 +130,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                   workId: HongguoSourceAdapter.canonicalId(
                     state.pathParameters['workId']!,
                   ),
-                  preview: state.extra is Work ? state.extra as Work : null,
+                  preview: extra is Work ? extra : poster?.work,
+                  posterTag: poster?.tag,
                 ),
                 transitionsBuilder:
                     (context, animation, secondaryAnimation, child) {
