@@ -1,4 +1,5 @@
 name: Reelo build
+run-name: ${{ inputs.playback_trace && 'Reelo · Playback diagnostics HAP' || '' }}
 
 on:
   push:
@@ -7,12 +8,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      playback_trace:
+        description: Enable anonymous playback timing diagnostics in the HAP
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: reelo-build-${{ github.ref }}
+  group: reelo-build-${{ github.ref }}-${{ inputs.playback_trace && 'trace' || 'standard' }}
   cancel-in-progress: true
 
 jobs:
@@ -91,14 +97,24 @@ jobs:
           flutter analyze --no-pub --fatal-infos
           flutter test --no-pub --reporter expanded
           dart format --output=none --set-exit-if-changed lib test
+      - name: Exercise playback diagnostics
+        if: inputs.playback_trace
+        run: flutter test --no-pub --reporter expanded --dart-define=REELO_PLAYBACK_TRACE=true test/player_experience_test.dart
       - name: Build unsigned ARM64 HAP and provenance
+        env:
+          PLAYBACK_TRACE: ${{ inputs.playback_trace && 'true' || 'false' }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          python -B tool/reelo_hap.py --unsigned
+          $buildArgs = @('--unsigned')
+          if ($env:PLAYBACK_TRACE -eq 'true') { $buildArgs += '--playback-trace' }
+          python -B tool/reelo_hap.py @buildArgs
           $hap = 'build/ohos/hap/entry-default-unsigned.hap'
           $report = python -B tool/reelo_hap.py --verify-report $hap | ConvertFrom-Json
-          $env:REELO_REPORT_JSON = $report | ConvertTo-Json -Compress
-          python -B -c "import json,os; from tool.reelo_hap import write_provenance; from pathlib import Path; report=json.loads(os.environ['REELO_REPORT_JSON']); write_provenance(Path('build/ohos/hap/entry-default-unsigned.hap'), report, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_SHA'], json.loads(Path('toolchain.json').read_text(encoding='utf-8')), Path('build/ohos/hap/provenance.json'))"
+          $manifest = Get-Content -Raw build/ohos/hap/provenance.json | ConvertFrom-Json
+          if ($report.traceEnabled -ne ($env:PLAYBACK_TRACE -eq 'true') -or
+              $manifest.artifact.traceEnabled -ne $report.traceEnabled -or
+              $manifest.artifact.sha256 -ne $report.sha256) { throw 'Exported HAP does not match build request or provenance' }
+          "Playback diagnostics enabled in HAP = $($report.traceEnabled)" >> $env:GITHUB_STEP_SUMMARY
           Get-FileHash $hap | ForEach-Object { "$($_.Hash.ToLower())  hap/entry-default-unsigned.hap" } | Set-Content -LiteralPath build/ohos/SHA256SUMS -Encoding ascii
           Get-Content build/ohos/SHA256SUMS >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v4

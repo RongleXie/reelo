@@ -1,6 +1,7 @@
 """Build Reelo on GitHub Actions, verify downloads or stage an App Pack for DevEco."""
 
 import argparse
+from base64 import b64encode
 from contextlib import contextmanager
 import hashlib
 import json
@@ -24,6 +25,10 @@ CACHE = ROOT / '.tmp'
 BUNDLE = 'io.github.ronglexie.reelo'
 SIGNED_APP = 'reelo-default-signed.app'
 SIGNED_HAP = 'entry-default-signed.hap'
+TRACE_DEFINE = 'REELO_PLAYBACK_TRACE=true'
+# The pinned Dart AOT compiler drops PlaybackRequest.record's log prefix
+# when tracing is disabled. Check the compiled Dart code, not ArkTS logs.
+TRACE_PREFIX = b'ReeloPlayer traceId='
 CODE_ENTRIES = {
     'libappSha256': 'libs/arm64-v8a/libapp.so',
     'arkTsSha256': 'ets/modules.abc',
@@ -81,9 +86,12 @@ def check_artifact(hap):
             raise ValueError('HAP entry or device types differ from the project')
         code = {}
         for key, entry in CODE_ENTRIES.items():
-            if not archive.getinfo(entry).file_size:
+            data = archive.read(entry)
+            if not data:
                 raise ValueError(f'Empty package entry: {entry}')
-            code[key] = hashlib.sha256(archive.read(entry)).hexdigest()
+            code[key] = hashlib.sha256(data).hexdigest()
+            if key == 'libappSha256':
+                code['traceEnabled'] = TRACE_PREFIX in data
         check_assets(archive)
     return {'bundle': BUNDLE, 'version': version, 'abi': 'arm64-v8a', **code,
             'mainAbility': module['mainElement'], 'deviceTypes': devices,
@@ -214,6 +222,7 @@ def write_provenance(hap, report, run_id, commit, toolchain, destination):
             'sha256': digest(report['sha256']),
             'bundle': report['bundle'],
             'version': report['version'],
+            'traceEnabled': report['traceEnabled'],
             **{key: digest(report[key]) for key in CODE_ENTRIES},
         },
     }
@@ -313,7 +322,7 @@ def stage_sources(work):
     shutil.copytree(ROOT / 'ohos', work / 'ohos', ignore=ignore)
 
 
-def build_hap(studio, sdk, signed, offline, work, app_pack=False):
+def build_hap(studio, sdk, signed, offline, work, app_pack=False, playback_trace=False):
     pinned = read_json(ROOT / 'toolchain.json')
     version = read_json(sdk / 'bin/cache/flutter.version.json')
     if (version['frameworkRevision'] != pinned['flutter']['revision'] or
@@ -360,7 +369,7 @@ def build_hap(studio, sdk, signed, offline, work, app_pack=False):
     subprocess.run([studio / 'tool/node/npm.cmd', 'install', '--no-audit', '--no-fund'],
                    cwd=host, env=env, check=True)
     if not signed:
-        return assemble_artifact(studio, host, env, False, app_pack)
+        return assemble_artifact(studio, host, env, False, app_pack, playback_trace)
     # Reference DevEco's private config without duplicating signing material.
     link = host / '.sign'
     junction(studio, signing, link)
@@ -376,10 +385,10 @@ def junction(studio, source, destination):
                     source, destination], check=True)
 
 
-def assemble_artifact(studio, host, env, signed, app_pack):
+def assemble_artifact(studio, host, env, signed, app_pack, playback_trace=False):
     wrapper = studio / 'bin/hvigorw.bat'
     try:
-        return run_assembly(wrapper, studio, host, env, signed, app_pack)
+        return run_assembly(wrapper, studio, host, env, signed, app_pack, playback_trace)
     finally:
         # The daemon holds its current directory open on Windows. Stop only
         # this temporary project's daemon before removing the workspace.
@@ -387,11 +396,15 @@ def assemble_artifact(studio, host, env, signed, app_pack):
                        capture_output=True, check=True)
 
 
-def run_assembly(wrapper, studio, host, env, signed, app_pack):
+def run_assembly(wrapper, studio, host, env, signed, app_pack, playback_trace=False):
     task = 'assembleApp' if app_pack else 'assembleHap'
     command = [wrapper, task, '--daemon',
                '-p', 'product=default', '-p', 'buildMode=release',
                '-p', r'FLUTTER_TARGET=lib\main.dart', '-p', 'TARGET_PLATFORM=ohos-arm64']
+    if playback_trace:
+        # flutter-hvigor-plugin forwards the encoded value to --DartDefines.
+        encoded = b64encode(TRACE_DEFINE.encode('utf-8')).decode('ascii')
+        command.extend(['-p', f'DART_DEFINES={encoded}'])
     artifact_name = 'App Pack' if app_pack else 'ARM64 release HAP'
     print(f'Building {artifact_name}...', flush=True)
     result = subprocess.run(command, cwd=host, env=env, capture_output=True)
@@ -444,6 +457,8 @@ def main():
                       help='Verify a downloaded signed pair and place the App Pack in DevEco outputs.')
     mode.add_argument('--unsigned', action='store_true',
                       help='Build without the local DevEco signing directory.')
+    parser.add_argument('--playback-trace', action='store_true',
+                        help='Enable playback diagnostics in an unsigned HAP.')
     parser.add_argument('--app-pack', action='store_true',
                         help='Build a HarmonyOS App Pack.')
     parser.add_argument('--compare-hap', type=Path,
@@ -451,6 +466,8 @@ def main():
     parser.add_argument('--verify-report', type=Path, metavar='HAP',
                         help='Print the artifact report for an existing HAP without rebuilding or DevEco.')
     args = parser.parse_args()
+    if args.playback_trace and (not args.unsigned or args.app_pack):
+        parser.error('--playback-trace requires an unsigned HAP build')
     if args.compare_hap and not (args.app_pack or args.verify_app_pack):
         parser.error('--compare-hap requires an App Pack')
     if args.verify_report and (args.app_pack or args.compare_hap or args.offline or args.unsigned):
@@ -480,7 +497,7 @@ def main():
         return
     with build_lock(), build_workspace() as work:
         artifact = build_hap(studio, args.flutter.resolve(), not args.unsigned,
-                             args.offline, work, args.app_pack)
+                             args.offline, work, args.app_pack, args.playback_trace)
         verify_and_export(studio, args, artifact)
 
 
@@ -488,6 +505,8 @@ def verify_and_export(studio, args, hap):
     app_pack = args.app_pack or bool(args.verify_app_pack)
     is_verification = bool(args.verify or args.verify_app_pack)
     report = verify_app_pack(studio, hap) if app_pack else check_artifact(hap)
+    if not app_pack and args.unsigned and report['traceEnabled'] != args.playback_trace:
+        raise ValueError('Compiled playback trace mode differs from the requested HAP build')
     if app_pack and args.compare_hap:
         compare_code(check_artifact(args.compare_hap), report)
     if not app_pack and not args.unsigned:
@@ -509,7 +528,12 @@ def verify_and_export(studio, args, hap):
         report['file'] = destinations[0].relative_to(ROOT).as_posix()
         if app_pack:
             report['devEcoUploadFile'] = destinations[1].relative_to(ROOT).as_posix()
-        report['flutter'] = read_json(ROOT / 'toolchain.json')['flutter']['revision']
+        toolchain = read_json(ROOT / 'toolchain.json')
+        if args.unsigned and not app_pack:
+            write_provenance(destinations[0], report, os.environ['GITHUB_RUN_ID'],
+                             os.environ['GITHUB_SHA'], toolchain,
+                             destinations[0].with_name('provenance.json'))
+        report['flutter'] = toolchain['flutter']['revision']
         report['signing'] = suffix
     print(json.dumps(report, indent=2))
 

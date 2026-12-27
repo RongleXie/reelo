@@ -30,6 +30,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   PlaybackRequest? _attempt;
   CancellationToken? _variantLookup;
   Future<void>? _closing;
+  PlaybackRequest? _releasing;
   Timer? _releaseDeadline;
   PreparableCatalog? _preloader;
   StreamSubscription<PlaybackEvent>? _subscription;
@@ -148,6 +149,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   bool _current(int attempt) => mounted && attempt == _generation;
 
   Future<void> _closeSession({bool handoff = false}) {
+    final previous = _attempt;
+    if (handoff && previous != null && !previous.isCancelled) {
+      previous.record('superseded');
+    }
     _attempt?.cancel();
     _variantLookup?.cancel();
     _variantLookup = null;
@@ -175,10 +180,10 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // Every superseding intent joins the original release, including its
     // deadline. A timeout never grants permission to open another player.
     if (session == null) return _closing ?? Future<void>.value();
-    final previous = _attempt;
+    if (PlaybackRequest.tracing) _releasing = previous;
     if (handoff) {
       _releaseDeadline = Timer(const Duration(seconds: 5), () {
-        _attempt?.record('release.timeout');
+        _attempt?.record('release.timeout', releasing: previous);
         _fail(_generation, '切集超时，请稍后重试');
       });
     }
@@ -186,6 +191,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     return _closing = Future.sync(session.dispose).whenComplete(() {
       _releaseDeadline?.cancel();
       _closing = null;
+      _releasing = null;
       previous?.record('release.settled');
       if (mounted && _error != null) setState(() {});
     });
@@ -236,6 +242,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   void _retry() {
     if (_error == null || _closing != null || !_foreground) return;
     _open(
+      input: PlaybackRequest.startInput('retry'),
       episodeId: _targetEpisodeId,
       autoPlay: _playRequest != null,
       resumePosition: _resumePosition,
@@ -245,11 +252,13 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _open({
     required String episodeId,
+    PlaybackInput? input,
     MediaAsset? assetOverride,
     Duration? resumePosition,
     bool autoPlay = true,
     int? retryOf,
   }) async {
+    input ??= PlaybackRequest.startInput('route');
     // Flush under the outgoing generation so a late write cannot report an
     // error against the next episode, even when switching back to the same ID.
     _flushProgress();
@@ -259,11 +268,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _resumePosition = resumePosition;
     final cancellation = PlaybackRequest(
       attempt,
+      input: input,
       retryOf: retryOf,
       episodeNumber: _targetEpisode?.number,
     );
     _attempt = cancellation;
-    cancellation.record(retryOf == null ? 'intent.accepted' : 'retry.accepted');
+    cancellation.record(
+      retryOf == null ? 'intent.accepted' : 'retry.accepted',
+      input: input?.source,
+      releasing: _releasing,
+    );
     _swipeStartY = null;
     _swipe.value = 0;
     _controlsVisible = true;
@@ -378,6 +392,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           saved.episodeId == episode.id &&
           !saved.isComplete) {
         targetPosition = saved.position;
+        cancellation.record('resume.saved');
       }
       if (targetPosition != null && targetPosition != session.position) {
         await session.seek(targetPosition);
@@ -525,7 +540,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       if (_playRequest != null &&
           !_panelOpen &&
           ref.read(libraryProvider).autoPlay) {
-        _switchEpisode(1);
+        _switchEpisode(1, automatic: true);
       }
     }
   }
@@ -582,6 +597,16 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   @override
   void dispose() {
+    if (PlaybackRequest.tracing) {
+      final session = _session;
+      var phase = 'exit';
+      if (session == null && _error == null) {
+        phase = 'exit.loading';
+      } else if (session is OhosPlayerSession && !session.hasFrame) {
+        phase = 'exit.beforeFrame';
+      }
+      _attempt?.record(phase, releasing: _releasing);
+    }
     _swipe.dispose();
     _backFocus.dispose();
     _favoriteFocus.dispose();
@@ -1318,6 +1343,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
 
   Future<void> _settleSwipe(double velocity, {bool cancel = false}) async {
     if (_swipeStartY == null) return;
+    final input = PlaybackRequest.startInput('swipe');
     _swipeStartY = null;
     final offset = _swipe.value;
     final fling = velocity.abs() >= 550 && offset.abs() >= 32;
@@ -1333,7 +1359,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final next = commit ? _adjacentEpisode(offset) : null;
     if (next != null) {
       // Commit on lift. A second swipe may arrive before a slide can finish.
-      _selectEpisode(next);
+      _selectEpisode(next, input: input);
       return;
     }
     _attempt?.record(commit ? 'swipe.boundary' : 'swipe.cancelled');
@@ -1797,11 +1823,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     final active = asset.variants
         .where((variant) => variant.path == asset.path)
         .firstOrNull;
+    PlaybackInput? input;
     final selected = await _panel<MediaVariant>(
       (context) => RadioGroup<MediaVariant>(
         groupValue: active,
         onChanged: (value) {
-          if (value != null) Navigator.of(context).pop(value);
+          if (value == null) return;
+          input = PlaybackRequest.startInput('variant');
+          Navigator.of(context).pop(value);
         },
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1821,10 +1850,15 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         ),
       ),
     );
-    if (_current(attempt) && selected != null) await _selectVariant(selected);
+    if (_current(attempt) && selected != null) {
+      await _selectVariant(selected, input);
+    }
   }
 
-  Future<void> _selectVariant(MediaVariant requested) async {
+  Future<void> _selectVariant(
+    MediaVariant requested,
+    PlaybackInput? input,
+  ) async {
     final source = _asset;
     final session = _session;
     final episode = _episode;
@@ -1859,6 +1893,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     // Until the first picture, the native clock can be audio-only. Reuse the
     // original start request (including an explicit restart) on the new line.
     final awaitingFrame = session is OhosPlayerSession && !session.hasFrame;
+    if (awaitingFrame) _attempt?.record('variant.beforeFrame');
     final persist = _persist;
     if (!awaitingFrame && persist != null) {
       try {
@@ -1874,6 +1909,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     _checkpoint = null;
     if (!awaitingFrame) _fromStart = false;
     await _open(
+      input: input,
       episodeId: episode.id,
       assetOverride: currentAsset.withVariant(selected),
       resumePosition: awaitingFrame ? _resumePosition : session.position,
@@ -1886,16 +1922,22 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (work == null || _panelOpen) return;
     final attempt = _generation;
     final selectedId = _targetEpisodeId;
+    PlaybackInput? input;
     final selected = await _panel<Episode>(
       initialFocus: _episodeFocus,
       (context) => _EpisodeSelection(
         work: work,
         selectedId: selectedId,
         selectedFocusNode: _episodeFocus,
-        onSelect: (episode) => Navigator.of(context).pop(episode),
+        onSelect: (episode) {
+          input = PlaybackRequest.startInput('selection');
+          Navigator.of(context).pop(episode);
+        },
       ),
     );
-    if (_current(attempt) && selected != null) _selectEpisode(selected);
+    if (_current(attempt) && selected != null) {
+      _selectEpisode(selected, input: input);
+    }
   }
 
   Future<T?> _panel<T>(WidgetBuilder builder, {FocusNode? initialFocus}) async {
@@ -2009,7 +2051,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
           _completed &&
           _playRequest != null &&
           ref.read(libraryProvider).autoPlay) {
-        _switchEpisode(1);
+        _switchEpisode(1, automatic: true);
       }
       return selection;
     } finally {
@@ -2175,20 +2217,24 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     return _awaitingPlayback || _event?.status != PlayerStatus.paused;
   }
 
-  void _switchEpisode(int offset) {
+  void _switchEpisode(int offset, {bool automatic = false}) {
+    final input = PlaybackRequest.startInput(automatic ? 'autoplay' : 'step');
     final next = _adjacentEpisode(-offset.toDouble());
-    if (next != null) _selectEpisode(next);
+    if (next != null) _selectEpisode(next, input: input);
   }
 
-  void _selectEpisode(Episode episode) {
+  void _selectEpisode(Episode episode, {PlaybackInput? input}) {
+    input ??= PlaybackRequest.startInput('selection');
     if (!_foreground ||
         episode.workId != widget.workId ||
         episode.id == _targetEpisodeId) {
+      _attempt?.record('selection.rejected', input: input?.source);
       return;
     }
     _preloader?.cancelPreparation(keep: episode.assetId);
     _fromStart = false;
     _open(
+      input: input,
       episodeId: episode.id,
       resumePosition: Duration.zero,
       autoPlay: _shouldPlayNext,

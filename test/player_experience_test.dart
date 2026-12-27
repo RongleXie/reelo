@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' as foundation;
 import 'package:flutter/gestures.dart' as gestures;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -382,6 +383,7 @@ class _NativePlayback {
       if (id == 2 && call.method == stall) await pending.future;
       switch (call.method) {
         case 'create':
+          createArguments.add(call.arguments);
           return {'playerId': id, 'textureId': id + 40};
         case 'open':
           sources[id] = call.arguments['source'] as String;
@@ -413,6 +415,7 @@ class _NativePlayback {
   final String? stall;
   final pending = Completer<void>();
   final calls = <String>[];
+  final createArguments = <Object?>[];
   final sources = <int, String>{};
   final seekPositions = <int, int>{};
   final _events = <int, MockStreamHandlerEventSink>{};
@@ -431,6 +434,43 @@ class _NativePlayback {
       'positionMs': seconds * 1000,
     });
   }
+}
+
+Future<List<Map<String, String>>> _capturePlaybackTrace(
+  Future<void> Function() action,
+) async {
+  final previous = foundation.debugPrint;
+  final lines = <String>[];
+  foundation.debugPrint = (message, {wrapWidth}) {
+    if (message != null && message.startsWith('ReeloPlayer ')) {
+      lines.add(message);
+    } else {
+      previous(message, wrapWidth: wrapWidth);
+    }
+  };
+  try {
+    await action();
+  } finally {
+    foundation.debugPrint = previous;
+  }
+  if (!const bool.fromEnvironment('REELO_PLAYBACK_TRACE')) {
+    expect(lines, isEmpty);
+    return [];
+  }
+  expect(lines, isNotEmpty);
+  final events = <Map<String, String>>[];
+  for (final line in lines) {
+    expect(line, isNot(contains('summer-letter')));
+    expect(line, isNot(contains('.mp4')));
+    final fields = <String, String>{};
+    for (final pair in line.split(' ').skip(1)) {
+      final parts = pair.split('=');
+      fields[parts.first] = parts.last;
+    }
+    expect(int.parse(fields['elapsedMs']!), greaterThanOrEqualTo(0));
+    events.add(fields);
+  }
+  return events;
 }
 
 void main() {
@@ -490,6 +530,115 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets(
+    'playback trace links both swipes to the same release and retry',
+    (tester) async {
+      final release = Completer<void>();
+      setupPlayer(catalog: _SeriesCatalog());
+      backend.firstSession = _LifecycleSession()..release = release;
+      final events = await _capturePlaybackTrace(() async {
+        await open(tester, episode: '02');
+        await swipeOnce(tester);
+        await swipeOnce(tester);
+        await tester.pump(const Duration(seconds: 5));
+        release.complete();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('选集'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('3'));
+        await tester.pumpAndSettle();
+      });
+      expect(backend.openedAssets.map((asset) => asset.episodeId), [
+        'summer-letter-02',
+        'summer-letter-04',
+        'summer-letter-03',
+      ]);
+      if (events.isEmpty) return;
+      final accepted = events
+          .where((event) => event['phase'] == 'intent.accepted')
+          .toList();
+      expect(accepted.map((event) => event['input']), [
+        'route',
+        'swipe',
+        'swipe',
+        'selection',
+      ]);
+      final timeout = events.singleWhere(
+        (event) => event['phase'] == 'release.timeout',
+      );
+      for (final event in [accepted[1], accepted[2], timeout]) {
+        expect(event['releasingTraceId'], accepted.first['traceId']);
+        expect(event['releasingAttempt'], accepted.first['attempt']);
+      }
+      expect(accepted[1]['traceId'], isNot(accepted[2]['traceId']));
+      expect(timeout['traceId'], accepted[2]['traceId']);
+      final retry = events.singleWhere(
+        (event) => event['phase'] == 'retry.accepted',
+      );
+      expect(retry['traceId'], timeout['traceId']);
+      expect(retry['attempt'], isNot(timeout['attempt']));
+      expect(retry['episodeKey'], 'e4');
+      expect(retry, isNot(contains('releasingTraceId')));
+    },
+  );
+
+  testWidgets('playback trace distinguishes a pre-frame line switch and exit', (
+    tester,
+  ) async {
+    final native = _NativePlayback();
+    setupPlayer(catalog: _VariantCatalog(), player: OhosPlayerBackend());
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'summer-letter',
+          episodeId: 'summer-letter-01',
+          position: const Duration(seconds: 18),
+          duration: const Duration(seconds: 45),
+        );
+    final events = await _capturePlaybackTrace(() async {
+      await open(tester);
+      native.emit(1, 23);
+      await tester.pump();
+      await tester.tap(find.byTooltip('线路与画质'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('备用线路'));
+      await tester.pumpAndSettle();
+      container.read(routerProvider).go('/');
+      await tester.pumpAndSettle();
+    });
+    expect(native.seekPositions, {1: 18000, 2: 18000});
+    if (events.isEmpty) {
+      expect(native.createArguments, [null, null]);
+      return;
+    }
+    final resumes = events
+        .where((event) => event['phase'] == 'resume.saved')
+        .toList();
+    expect(resumes, hasLength(2));
+    expect(native.createArguments, [
+      for (final event in resumes)
+        {
+          'traceId': int.parse(event['traceId']!),
+          'attempt': int.parse(event['attempt']!),
+          'episodeNumber': 1,
+        },
+    ]);
+    final switched = events.singleWhere(
+      (event) => event['phase'] == 'variant.beforeFrame',
+    );
+    expect(switched['traceId'], resumes.first['traceId']);
+    final exit = events.singleWhere(
+      (event) => event['phase'] == 'exit.beforeFrame',
+    );
+    expect(exit['traceId'], resumes.last['traceId']);
+    expect(
+      events.map((event) => event['phase']),
+      isNot(contains('cover.removed')),
+    );
+  });
 
   for (final back in [false, true]) {
     testWidgets('latest swipe owns one pending disposal (reverse: $back)', (
@@ -745,8 +894,13 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(catalog.token?.isCancelled, isFalse);
-    router.go('/');
-    await tester.pumpAndSettle();
+    final events = await _capturePlaybackTrace(() async {
+      router.go('/');
+      await tester.pumpAndSettle();
+    });
+    if (events.isNotEmpty) {
+      expect(events.map((event) => event['phase']), contains('exit.loading'));
+    }
     expect(catalog.token?.isCancelled, isTrue);
     catalog.lookup.completeError(TimeoutException('late failure'));
     await tester.pump();

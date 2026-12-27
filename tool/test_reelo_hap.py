@@ -154,7 +154,7 @@ class VerifyAppPackTests(unittest.TestCase):
                         self.verify(info)
             item['deviceType'] = devices
 
-    def check_hap(self, *, missing=None, altered=None, **module_fields):
+    def check_hap(self, *, missing=None, altered=None, dart_code=b'test', **module_fields):
         path = Path(self.temporary_directory.name) / 'test.hap'
         manifest = {
             'app': {**self.app, 'debug': False},
@@ -165,7 +165,8 @@ class VerifyAppPackTests(unittest.TestCase):
                        'assets/fonts/NotoSansSC-Bold.ttf', 'assets/fonts/OFL.txt'])
         with ZipFile(path, 'w') as archive:
             archive.writestr('module.json', json.dumps(manifest))
-            for name in ('ets/modules.abc', 'libs/arm64-v8a/libapp.so', 'libs/arm64-v8a/libflutter.so'):
+            archive.writestr('libs/arm64-v8a/libapp.so', dart_code)
+            for name in ('ets/modules.abc', 'libs/arm64-v8a/libflutter.so'):
                 archive.writestr(name, b'test')
             for name in assets:
                 if name == missing:
@@ -194,9 +195,36 @@ class VerifyAppPackTests(unittest.TestCase):
 
     def test_hap_accepts_reordered_devices_and_shared_demo_clip(self):
         report = self.check_hap(deviceTypes=self.entry['deviceTypes'][::-1])
+        self.assertIs(report['traceEnabled'], False)
         self.assertEqual(report['deviceTypes'], self.module['deviceTypes'])
         for key in ('libappSha256', 'arkTsSha256', 'libflutterSha256'):
             self.assertEqual(report[key], reelo_hap.hashlib.sha256(b'test').hexdigest())
+
+    def test_playback_trace_is_opt_in_and_encoded_for_hvigor(self):
+        success = reelo_hap.subprocess.CompletedProcess([], 0, stdout=b'', stderr=b'')
+        with patch.object(reelo_hap.subprocess, 'run', return_value=success) as run:
+            args = (Path('hvigorw'), Path('studio'), Path('host'), {}, False, False)
+            reelo_hap.run_assembly(*args)
+            self.assertFalse(any(str(arg).startswith('DART_DEFINES=') for arg in run.call_args.args[0]))
+            reelo_hap.run_assembly(*args, playback_trace=True)
+            encoded = b64encode(b'REELO_PLAYBACK_TRACE=true').decode('ascii')
+            self.assertEqual(run.call_args.args[0][-2:], ['-p', f'DART_DEFINES={encoded}'])
+
+    def test_mismatched_trace_mode_stops_export_in_either_direction(self):
+        args = SimpleNamespace(app_pack=False, verify=None, verify_app_pack=None, unsigned=True)
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                code = b'prefix ReeloPlayer traceId= suffix' if enabled else b'normal'
+                report = self.check_hap(dart_code=code)
+                self.assertIs(report['traceEnabled'], enabled)
+                args.playback_trace = not enabled
+                with (
+                    patch.object(reelo_hap, 'check_artifact', return_value=report),
+                    patch.object(reelo_hap, 'copy_verified') as copy,
+                    self.assertRaisesRegex(ValueError, 'Compiled playback trace mode'),
+                ):
+                    reelo_hap.verify_and_export(Path('studio'), args, Path('incoming.hap'))
+                copy.assert_not_called()
 
     def test_hap_rejects_wrong_main_ability_or_devices(self):
         for change in ({'mainElement': 'Other'}, {'deviceTypes': ['phone']}):
@@ -401,6 +429,7 @@ class SignHapTests(unittest.TestCase):
         report = {
             'bundle': reelo_hap.BUNDLE,
             'version': '0.1.1+2',
+            'traceEnabled': False,
             'sha256': 'a' * 64,
             'libappSha256': 'b' * 64,
             'arkTsSha256': 'c' * 64,
@@ -414,6 +443,15 @@ class SignHapTests(unittest.TestCase):
             )
             self.assertEqual(manifest['source']['runId'], '123')
             self.assertEqual(manifest['artifact']['sha256'], 'a' * 64)
+            self.assertIs(manifest['artifact']['traceEnabled'], False)
+            reelo_hap.write_provenance(
+                Path('entry-default-unsigned.hap'), dict(report, traceEnabled=True),
+                '124', 'e' * 40, {}, destination,
+            )
+            traced = reelo_hap.read_json(destination)
+            self.assertEqual(traced['source']['runId'], '124')
+            self.assertIs(traced['artifact']['traceEnabled'], True)
+            self.assertEqual(traced['artifact']['file'], 'entry-default-unsigned.hap')
             self.assertTrue(destination.is_file())
             with self.assertRaisesRegex(ValueError, 'digest'):
                 reelo_hap.write_provenance(

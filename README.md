@@ -32,7 +32,19 @@ gh run download RUN_ID -n reelo-ohos-unsigned -D build/ohos
 gh run download RUN_ID -n reelo-web -D build/web
 ```
 
-Unsigned HAP reports can be checked without DevEco Studio with the command python -B tool/reelo_hap.py --verify-report build/ohos/hap/entry-default-unsigned.hap.
+### 播放诊断
+
+常规构建默认关闭诊断。定位切集或首帧问题时，在 Reelo build 的 Run workflow 中勾选 `playback_trace`，或执行以下命令。开关仅作用于 HAP。手动诊断运行会额外执行开启诊断的播放器回归。
+
+```sh
+gh workflow run build.yml --ref main -f playback_trace=true
+gh run download RUN_ID -n reelo-ohos-unsigned -D build/actions/RUN_ID/reelo-ohos-unsigned
+python -B tool/reelo_hap.py --verify-report build/actions/RUN_ID/reelo-ohos-unsigned/hap/entry-default-unsigned.hap
+```
+
+两个模式沿用签名流程所需的制品名和 HAP 文件名。按运行编号分目录保存，核对来源清单里的 `artifact.traceEnabled`、验包报告里的 `traceEnabled` 和 SHA-256。诊断包为 `true`，常规内测包为 `false`。对照测试要选择相同提交。
+
+筛选设备日志中的 `ReeloPlayer`，按 `traceId` 和 `attempt` 关联一次尝试。手势松手或点选开始计时，沿 `releasingTraceId` 和 `releasingAttempt` 查看阻塞当前尝试的旧会话。Flutter 和原生各自使用单调时钟，在同一端内计算阶段耗时。撤封面后的首个 Flutter 帧可用于定位延迟，实际画面以设备录屏为准。
 
 ## 私有仓库开发签名
 
