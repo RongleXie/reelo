@@ -446,15 +446,20 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
     }
   }
 
-  void _openDetail() {
+  void _openDetail(Color? featuredTint) {
     if (_opening) {
       _request++;
       setState(() => _opening = false);
     }
-    PosterPreview(work).open(context);
+    if (featuredTint != null) {
+      PosterPreview(work, featuredTint: featuredTint).open(context);
+    } else {
+      // The wide photographic layout has no shared poster to fly.
+      context.push('/detail/${work.id}', extra: work);
+    }
   }
 
-  Future<void> _play() async {
+  Future<void> _play(Color? featuredTint) async {
     if (_opening) return;
     final request = ++_request;
     setState(() => _opening = true);
@@ -474,7 +479,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
           ? episodes.firstOrNull
           : episodes.where((e) => e.id == saved.episodeId).firstOrNull;
       if (episode == null) {
-        _openDetail();
+        _openDetail(featuredTint);
         return;
       }
       context.push('/play/${work.id}/${episode.id}', extra: detail);
@@ -579,6 +584,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
               final backdrop = wide
                   ? current.wideAsset ?? current.featureAsset
                   : null;
+              final posterTint = backdrop == null ? tint : null;
+              void openDetail() => _openDetail(posterTint);
               final info = AnimatedSwitcher(
                 duration: motion ? ReeloMotion.standard : Duration.zero,
                 switchInCurve: ReeloMotion.enter,
@@ -612,7 +619,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   FilledButton.icon(
-                    onPressed: _opening ? null : _play,
+                    onPressed: _opening ? null : () => _play(posterTint),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(44, 44),
                       padding: EdgeInsets.symmetric(
@@ -631,7 +638,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     label: Text(playAction.label),
                   ),
                   TextButton(
-                    onPressed: _openDetail,
+                    onPressed: openDetail,
                     style: TextButton.styleFrom(
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -748,7 +755,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                               selected: widget.selected,
                               position: _position,
                               onSelect: select,
-                              onOpen: _openDetail,
+                              onOpen: openDetail,
                               motion: motion,
                             ),
                           ),
@@ -927,7 +934,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                                       child: AspectRatio(
                                         aspectRatio: 2 / 3,
                                         child: GestureDetector(
-                                          onTap: _openDetail,
+                                          onTap: openDetail,
                                           child: AnimatedSwitcher(
                                             duration: motion
                                                 ? ReeloMotion.standard

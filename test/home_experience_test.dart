@@ -173,10 +173,29 @@ void main() {
 
     final play = find.text('开始观看');
     final body = find.ancestor(of: play, matching: find.byType(Opacity));
+    final synopsis = find.ancestor(
+      of: find.text('剧情简介'),
+      matching: find.byType(Opacity),
+    );
+    final detail = find.byType(DetailPage);
+    final light = find.descendant(
+      of: detail,
+      matching: find.byType(CoverLight),
+    );
+    final tint = tester.widget<DetailPage>(detail).featuredTint;
+    expect(tint, isNotNull);
+    expect(tester.widget<CoverLight>(light).initialTint, tint);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expect(
+      tester.widget<Opacity>(synopsis.first).opacity,
+      inExclusiveRange(0, 1),
+    );
+    expect(find.text('倒序').hitTestable(), findsNothing);
     expect(play.hitTestable(), findsNothing);
     expect(find.text('返回').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
+    expect(find.text('倒序').hitTestable(), findsOneWidget);
     expect(play.hitTestable(), findsOneWidget);
 
     final hero = find.descendant(
@@ -195,10 +214,53 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
     expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expect(
+      tester.widget<Opacity>(synopsis.first).opacity,
+      inExclusiveRange(0, 1),
+    );
+    expect(find.text('倒序').hitTestable(), findsNothing);
     expect(play.hitTestable(), findsNothing);
     await tester.pumpAndSettle();
     expect(tester.getRect(poster), source);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide feature without a poster shows detail copy immediately', (
+    tester,
+  ) async {
+    await _openHome(tester, size: const Size(1024, 768));
+    await tester.tap(find.text('查看详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    final detail = tester.widget<DetailPage>(find.byType(DetailPage));
+    expect(detail.preview?.id, 'summer-letter');
+    expect(detail.posterTag, isNull);
+    expect(find.text('开始观看').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a missing cover settles on its own accent after a swipe', (
+    tester,
+  ) async {
+    final work = (await _FeaturedMetadataCatalog().featured()).single;
+    const initial = Color(0xFFBB8866);
+    late Color displayed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CoverLight(
+          work: work,
+          initialTint: initial,
+          builder: (context, color) {
+            displayed = color;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    expect(displayed, initial);
+    await tester.pumpAndSettle();
+    expect(displayed, Color(work.accentColor));
   });
 
   testWidgets(
@@ -361,10 +423,21 @@ void main() {
       findsNothing,
     );
     expect(find.text('开始观看'), findsNothing);
+    await tester.pumpAndSettle();
+    final cover = find.descendant(
+      of: find.byType(DetailPage),
+      matching: heroes,
+    );
+    final landing = tester.getRect(cover);
+    expect(find.text('开始观看'), findsNothing);
+    expect(find.text('收藏'), findsNothing);
+    expect(find.text('返回').hitTestable(), findsOneWidget);
     source.pending.complete(
       await DemoCatalogRepository().findWork('rain-echo'),
     );
     await tester.pumpAndSettle();
+    expect(tester.getRect(cover), landing);
+    expect(find.text('开始观看').hitTestable(), findsOneWidget);
     await tester.tap(find.text('收藏'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 70));

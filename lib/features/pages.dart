@@ -1842,11 +1842,13 @@ class DetailPage extends ConsumerStatefulWidget {
     required this.workId,
     this.preview,
     this.posterTag,
+    this.featuredTint,
   });
 
   final String workId;
   final Work? preview;
   final Object? posterTag;
+  final Color? featuredTint;
 
   @override
   ConsumerState<DetailPage> createState() => _DetailPageState();
@@ -1950,11 +1952,18 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             return _layout(
               context,
               preview,
-              info: _DetailCover(
-                key: _coverKey,
-                work: preview,
-                posterTag: _posterTag,
-                preview: true,
+              header: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _DetailCover(
+                    key: _coverKey,
+                    work: preview,
+                    posterTag: _posterTag,
+                    preview: true,
+                  ),
+                  const SizedBox(height: 22),
+                  const _DetailInfoSkeleton(),
+                ],
               ),
             );
           }
@@ -1985,7 +1994,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final saved = library.progressByWorkId[work.id];
         final missing =
             saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
-        final info = Column(
+        final header = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _DetailCover(
@@ -1999,7 +2008,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               work: work,
               favorite: library.isFavorite(work.id),
               followed: library.isFollowed(work.id),
-              progress: library.progressByWorkId[work.id],
+              progress: saved,
             ),
             if (missing || work.episodes.isEmpty) ...[
               const SizedBox(height: 12),
@@ -2018,6 +2027,11 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                 icon: const Icon(Icons.replay_rounded),
                 label: const Text('从第 1 集看'),
               ),
+          ],
+        );
+        final synopsis = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             const SizedBox(height: 24),
             const _SectionHeading(title: '剧情简介'),
             const SizedBox(height: 10),
@@ -2042,9 +2056,15 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         );
         final selection = _EpisodeSelection(
           work: work,
-          selectedId: library.progressByWorkId[work.id]?.episodeId,
+          selectedId: saved?.episodeId,
         );
-        return _layout(context, work, info: info, selection: selection);
+        return _layout(
+          context,
+          work,
+          header: header,
+          synopsis: synopsis,
+          selection: selection,
+        );
       },
     );
   }
@@ -2052,10 +2072,31 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   Widget _layout(
     BuildContext context,
     Work work, {
-    required Widget info,
+    required Widget header,
+    Widget? synopsis,
     Widget? selection,
   }) {
-    final episodes = selection ?? const _CatalogSkeleton(showHero: false);
+    // The feature enters from the top. A shelf poster can cross the whole
+    // screen, so keep its path clear until it reaches the detail cover.
+    Widget reveal(Widget child, {bool outsideFlightPath = false}) {
+      if (_posterTag == null) return child;
+      return _DetailReveal(
+        early: outsideFlightPath && widget.featuredTint != null,
+        child: child,
+      );
+    }
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        reveal(header),
+        if (synopsis != null) reveal(synopsis, outsideFlightPath: true),
+      ],
+    );
+    final episodes = reveal(
+      selection ?? const _DetailEpisodesSkeleton(),
+      outsideFlightPath: true,
+    );
     final page = ReeloPage(
       bottomPadding: 32,
       child: Column(
@@ -2066,79 +2107,77 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               const _PageBack(),
               const Spacer(),
               if (selection != null && work.isRemote)
-                IconButton(
-                  tooltip: '复制作品链接',
-                  icon: const Icon(Icons.ios_share_rounded),
-                  onPressed: () async {
-                    final link = Uri.https('hongguoduanju.com', '/detail', {
-                      'series_id': work.id.substring(3),
-                    });
-                    try {
-                      await Clipboard.setData(
-                        ClipboardData(text: link.toString()),
-                      );
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('作品链接已复制')),
+                reveal(
+                  IconButton(
+                    tooltip: '复制作品链接',
+                    icon: const Icon(Icons.ios_share_rounded),
+                    onPressed: () async {
+                      final link = Uri.https('hongguoduanju.com', '/detail', {
+                        'series_id': work.id.substring(3),
+                      });
+                      try {
+                        await Clipboard.setData(
+                          ClipboardData(text: link.toString()),
                         );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('作品链接已复制')),
+                          );
+                        }
+                      } on PlatformException {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('暂时无法复制链接')),
+                          );
+                        }
                       }
-                    } on PlatformException {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('暂时无法复制链接')),
-                        );
-                      }
-                    }
-                  },
+                    },
+                  ),
+                  outsideFlightPath: true,
                 ),
             ],
           ),
           const SizedBox(height: 16),
-          _DetailReveal(
-            hasFlight: _posterTag != null,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (constraints.maxWidth > 760) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 5, child: info),
-                          const SizedBox(width: 40),
-                          Expanded(flex: 4, child: episodes),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [info, const SizedBox(height: 30), episodes],
-                    );
-                  },
-                ),
-                if (selection != null)
-                  FutureBuilder<List<Work>>(
-                    future: _related ??= _recommendations(work),
-                    builder: (context, snapshot) {
-                      final related = snapshot.data;
-                      if (related == null || related.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 28),
-                          const _SectionHeading(title: '同题材好剧'),
-                          const SizedBox(height: 12),
-                          _WorkRow(works: related, posterScope: _relatedScope),
-                        ],
-                      );
-                    },
-                  ),
-              ],
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth > 760) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 5, child: info),
+                    const SizedBox(width: 40),
+                    Expanded(flex: 4, child: episodes),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [info, const SizedBox(height: 30), episodes],
+              );
+            },
           ),
+          if (selection != null)
+            FutureBuilder<List<Work>>(
+              future: _related ??= _recommendations(work),
+              builder: (context, snapshot) {
+                final related = snapshot.data;
+                if (related == null || related.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return reveal(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 28),
+                      const _SectionHeading(title: '同题材好剧'),
+                      const SizedBox(height: 12),
+                      _WorkRow(works: related, posterScope: _relatedScope),
+                    ],
+                  ),
+                  outsideFlightPath: true,
+                );
+              },
+            ),
         ],
       ),
     );
@@ -2153,13 +2192,14 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             height: 480,
             child: CoverLight(
               work: work,
+              initialTint: _posterTag == null ? null : widget.featuredTint,
               builder: (context, tint) => DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
                     center: const Alignment(-.62, -.65),
-                    radius: 1.04,
+                    radius: .80,
                     colors: [
-                      tint.withValues(alpha: dark ? .24 : .13),
+                      tint.withValues(alpha: dark ? .32 : .16),
                       tint.withValues(alpha: 0),
                     ],
                   ),
@@ -2174,34 +2214,33 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   }
 }
 
-// The poster flies in the Navigator overlay. Keep the route surface, light and
-// back action in place while its landing area is still occupied by the poster.
 class _DetailReveal extends StatelessWidget {
-  const _DetailReveal({required this.hasFlight, required this.child});
+  const _DetailReveal({required this.early, required this.child});
 
-  final bool hasFlight;
+  final bool early;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final animation = ModalRoute.of(context)?.animation;
-    if (!hasFlight ||
-        animation == null ||
-        MediaQuery.disableAnimationsOf(context)) {
-      return child;
-    }
+    if (animation == null) return child;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    // On wide layouts the featured poster travels across the episode column.
+    final wide = MediaQuery.sizeOf(context).width >= 704;
+    final reveal = early
+        ? Interval(wide ? .50 : .18, .92, curve: Curves.easeInOut)
+        : Interval(wide ? .82 : .68, 1, curve: ReeloMotion.enter);
     return AnimatedBuilder(
       animation: animation,
       child: child,
       builder: (context, child) {
-        const reveal = Interval(.70, 1, curve: Curves.easeInOut);
         final moving = !animation.isCompleted;
         return ExcludeFocus(
           excluding: moving,
           child: IgnorePointer(
             ignoring: moving,
             child: Opacity(
-              opacity: reveal.transform(animation.value),
+              opacity: reduced ? 1 : reveal.transform(animation.value),
               child: child,
             ),
           ),
@@ -2271,9 +2310,10 @@ class _DetailCover extends StatelessWidget {
           ),
           const SizedBox(width: 18),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: imageWidth * 1.5),
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Wrap(
@@ -2299,32 +2339,33 @@ class _DetailCover extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   Text(
                     work.title,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 25,
-                      height: 1.16,
+                      fontSize: constraints.maxWidth < 320 ? 24 : 27,
+                      height: 1.2,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  if (work.genres.isNotEmpty)
+                  if (work.genres.isNotEmpty) ...[
+                    const SizedBox(height: 12),
                     Text(
                       work.genres.take(3).join(' · '),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        height: 1.2,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        height: 1.4,
+                        color: colors.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                  const SizedBox(height: 16),
+                  ],
                   if (savedEpisode != null) ...[
+                    const SizedBox(height: 16),
                     Text(
                       '看到第 ${savedEpisode.number} 集 · ${progress!.isComplete
                           ? '已看完'
@@ -2443,53 +2484,74 @@ class _DetailActions extends ConsumerWidget {
         followed ? Icons.notifications_active : Icons.notifications_none,
       ),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 390;
-        final primary = FilledButton.icon(
-          onPressed: episode == null
-              ? null
-              : () =>
-                    context.push('/play/${work.id}/${episode.id}', extra: work),
-          icon: Icon(_playbackIcon(progress, episode)),
-          label: Text(
-            episode == null
-                ? '暂无可续播剧集'
-                : progress == null
-                ? '开始观看'
-                : progress!.isComplete
-                ? '重看第 ${episode.number} 集'
-                : '续看第 ${episode.number} 集',
-          ),
-        );
-        if (compact) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              primary,
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: favoriteButton),
-                  const SizedBox(width: 8),
-                  followButton,
-                ],
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            Expanded(child: primary),
-            const SizedBox(width: 10),
-            favoriteButton,
-            const SizedBox(width: 4),
-            followButton,
-          ],
-        );
-      },
+    return _DetailActionLayout(
+      favorite: favoriteButton,
+      follow: followButton,
+      primary: FilledButton.icon(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          visualDensity: VisualDensity.standard,
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        onPressed: episode == null
+            ? null
+            : () => context.push('/play/${work.id}/${episode.id}', extra: work),
+        icon: Icon(_playbackIcon(progress, episode), size: 22),
+        label: Text(
+          episode == null
+              ? '暂无可续播剧集'
+              : progress == null
+              ? '开始观看'
+              : progress!.isComplete
+              ? '重看第 ${episode.number} 集'
+              : '续看第 ${episode.number} 集',
+        ),
+      ),
     );
   }
+}
+
+class _DetailActionLayout extends StatelessWidget {
+  const _DetailActionLayout({
+    required this.primary,
+    required this.favorite,
+    required this.follow,
+  });
+
+  final Widget primary;
+  final Widget favorite;
+  final Widget follow;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth < 390) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            primary,
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(child: favorite),
+                const SizedBox(width: 8),
+                follow,
+              ],
+            ),
+          ],
+        );
+      }
+      return Row(
+        children: [
+          Expanded(child: primary),
+          const SizedBox(width: 10),
+          favorite,
+          const SizedBox(width: 4),
+          follow,
+        ],
+      );
+    },
+  );
 }
 
 class _EpisodeSelection extends StatefulWidget {
@@ -3475,6 +3537,57 @@ class _SectionHeading extends StatelessWidget {
       ],
     );
   }
+}
+
+class _DetailInfoSkeleton extends StatelessWidget {
+  const _DetailInfoSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '正在加载详情',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _DetailActionLayout(
+          primary: SizedBox(height: 48, child: _SkeletonBlock()),
+          favorite: SizedBox(width: 84, height: 44, child: _SkeletonBlock()),
+          follow: SizedBox.square(dimension: 44, child: _SkeletonBlock()),
+        ),
+        const SizedBox(height: 28),
+        const SizedBox(width: 88, height: 18, child: _SkeletonBlock()),
+        for (final width in [1.0, .92, .62])
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: FractionallySizedBox(
+              widthFactor: width,
+              child: const SizedBox(height: 11, child: _SkeletonBlock()),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _DetailEpisodesSkeleton extends StatelessWidget {
+  const _DetailEpisodesSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 12),
+      const SizedBox(width: 64, height: 20, child: _SkeletonBlock()),
+      const SizedBox(height: 20),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (var i = 0; i < 4; i++)
+            const SizedBox.square(dimension: 48, child: _SkeletonBlock()),
+        ],
+      ),
+    ],
+  );
 }
 
 class _SkeletonBlock extends StatelessWidget {

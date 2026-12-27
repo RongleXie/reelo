@@ -20,10 +20,12 @@ const _detailRouteName = 'detail';
 /// Only the selected poster should pair with the next route. A related shelf
 /// can contain the same works as the home page or an earlier detail page.
 class PosterPreview {
-  const PosterPreview(this.work, {this.scope});
+  const PosterPreview(this.work, {this.scope, this.featuredTint});
 
   final Work work;
   final Key? scope;
+  // Continue the featured poster's light from the first detail frame.
+  final Color? featuredTint;
 
   Object get tag => scope == null ? 'poster-${work.id}' : (scope, work.id);
 
@@ -132,6 +134,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ),
                   preview: extra is Work ? extra : poster?.work,
                   posterTag: poster?.tag,
+                  featuredTint: poster?.featuredTint,
                 ),
                 transitionsBuilder:
                     (context, animation, secondaryAnimation, child) {

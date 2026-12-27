@@ -16,11 +16,13 @@ class CoverLight extends StatefulWidget {
     super.key,
     required this.work,
     required this.builder,
+    this.initialTint,
     this.syncDock = false,
   });
 
   final Work work;
   final Widget Function(BuildContext context, Color tint) builder;
+  final Color? initialTint;
   final bool syncDock;
 
   @override
@@ -127,7 +129,9 @@ class _CoverLightState extends State<CoverLight> {
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<Color?>(
-    tween: ColorTween(end: _tint),
+    // A tap during a swipe can carry a partially blended color. Use it only
+    // for the first frame so an unavailable cover settles on its own accent.
+    tween: ColorTween(begin: widget.initialTint, end: _tint),
     duration: MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 340),
