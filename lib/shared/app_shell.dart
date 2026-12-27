@@ -517,6 +517,12 @@ class _NavigationButton extends StatelessWidget {
         focusNode: focusNode,
         onPressed: onPressed,
         style: ButtonStyle(
+          // The selection itself provides touch feedback. Ink ripples can
+          // otherwise outlive several quick jumps across the dock.
+          splashFactory: television ? null : NoSplash.splashFactory,
+          overlayColor: television
+              ? null
+              : const WidgetStatePropertyAll(Colors.transparent),
           minimumSize: const WidgetStatePropertyAll(Size(44, 50)),
           padding: WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: 4, vertical: television ? 9 : 5),
@@ -535,6 +541,9 @@ class _NavigationButton extends StatelessWidget {
             if (states.contains(WidgetState.focused)) {
               return colors.primary.withValues(alpha: .33);
             }
+            if (!television && states.contains(WidgetState.hovered)) {
+              return colors.onSurface.withValues(alpha: .06);
+            }
             return television && selected
                 ? colors.onSurface.withValues(alpha: 0.065)
                 : null;
@@ -547,14 +556,9 @@ class _NavigationButton extends StatelessWidget {
         ),
         child: television
             ? Text(label, style: const TextStyle(fontSize: 20))
-            : AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                padding: EdgeInsets.symmetric(
-                  horizontal: selected ? 8 : 7,
-                  vertical: 2,
-                ),
+            : Container(
+                constraints: const BoxConstraints(minWidth: 54),
+                padding: const EdgeInsets.symmetric(vertical: 2),
                 decoration: selected
                     ? BoxDecoration(
                         color: colors.primary.withValues(alpha: .13),
@@ -568,8 +572,8 @@ class _NavigationButton extends StatelessWidget {
                       scale: selected ? 1.04 : 1,
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
-                          : const Duration(milliseconds: 220),
-                      curve: ReeloMotion.emphasis,
+                          : ReeloMotion.fast,
+                      curve: ReeloMotion.enter,
                       child: Icon(
                         icon,
                         color: selected ? colors.primary : null,

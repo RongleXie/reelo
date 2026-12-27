@@ -135,20 +135,24 @@ final routerProvider = Provider<GoRouter>((ref) {
                 ),
                 transitionsBuilder:
                     (context, animation, secondaryAnimation, child) {
-                      if (skipMotion) return child;
-                      // A quick back gesture retraces the same path at the current offset.
+                      // An existing route can still be reversing after the
+                      // motion preference changes. Its surface stays opaque.
                       return ColoredBox(
                         color: Theme.of(context).scaffoldBackgroundColor,
-                        child: SlideTransition(
-                          position:
-                              Tween<Offset>(
-                                    begin: const Offset(0, .018),
-                                    end: Offset.zero,
-                                  )
-                                  .chain(CurveTween(curve: ReeloMotion.enter))
-                                  .animate(animation),
-                          child: child,
-                        ),
+                        child: skipMotion
+                            ? child
+                            : SlideTransition(
+                                position:
+                                    Tween<Offset>(
+                                          begin: const Offset(0, .018),
+                                          end: Offset.zero,
+                                        )
+                                        .chain(
+                                          CurveTween(curve: ReeloMotion.enter),
+                                        )
+                                        .animate(animation),
+                                child: child,
+                              ),
                       );
                     },
               );

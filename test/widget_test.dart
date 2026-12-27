@@ -164,6 +164,43 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('enabling reduced motion on detail keeps the exit opaque', (
+    tester,
+  ) async {
+    final container = ProviderContainer(overrides: [_demoCatalog]);
+    addTearDown(container.dispose);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    final detail = find.byType(DetailPage);
+    final original = tester.state(detail);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    expect(tester.state(detail), same(original));
+    final surface = find.ancestor(
+      of: detail,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is ColoredBox && widget.color == reeloBackground,
+      ),
+    );
+    expect(surface, findsOneWidget);
+    await tester.tap(find.text('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    if (detail.evaluate().isNotEmpty) {
+      expect(surface, findsOneWidget);
+      expect(find.text('片库'), findsNothing);
+    }
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    expect(find.text('片库').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('detail Hero uses the shared poster artwork', (tester) async {
     final container = ProviderContainer(overrides: [_demoCatalog]);
     addTearDown(container.dispose);
