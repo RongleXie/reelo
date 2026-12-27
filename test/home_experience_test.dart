@@ -150,6 +150,8 @@ void main() {
         'rain-echo',
       );
       expect(find.text('查看详情').hitTestable(), findsNothing);
+      expect(find.text('返回').hitTestable(), findsOneWidget);
+      expect(find.text('开始观看').hitTestable(), findsNothing);
       container.read(routerProvider).pop();
       await tester.pumpAndSettle();
       expect(find.byType(DetailPage), findsNothing);
@@ -158,6 +160,46 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('detail copy clears the poster path on push and pop', (
+    tester,
+  ) async {
+    final container = await _openHome(tester);
+    final poster = find.byKey(const ValueKey('summer-letter-mobile'));
+    final source = tester.getRect(poster);
+    await tester.tap(poster);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 110));
+
+    final play = find.text('开始观看');
+    final body = find.ancestor(of: play, matching: find.byType(Opacity));
+    expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expect(play.hitTestable(), findsNothing);
+    expect(find.text('返回').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(play.hitTestable(), findsOneWidget);
+
+    final hero = find.descendant(
+      of: find.byType(DetailPage),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Hero && widget.tag == 'poster-summer-letter',
+      ),
+    );
+    final target = tester.getRect(hero);
+    final flight = tester.widget<Hero>(hero).createRectTween!(source, target);
+    for (final t in [.25, .5, .75]) {
+      final frame = flight.transform(t)!;
+      expect(frame.width / frame.height, closeTo(2 / 3, .001));
+    }
+    container.read(routerProvider).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expect(play.hitTestable(), findsNothing);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(poster), source);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'a drag can reverse an indicator change and wrap in both directions',

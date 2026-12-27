@@ -1936,15 +1936,17 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           // A Hero destination must exist on the first route frame. Never use
           // the catalog preview for episode availability or playback actions.
           final preview = widget.preview;
-          return ReeloPage(
+          if (preview != null && preview.id == widget.workId) {
+            return _layout(
+              context,
+              preview,
+              info: _DetailCover(key: _coverKey, work: preview, preview: true),
+            );
+          }
+          return const ReeloPage(
             bottomPadding: 32,
             child: Column(
-              children: [
-                const _PageBack(),
-                if (preview != null && preview.id == widget.workId)
-                  _DetailCover(key: _coverKey, work: preview, preview: true),
-                const _CatalogSkeleton(showHero: false),
-              ],
+              children: [_PageBack(), _CatalogSkeleton(showHero: false)],
             ),
           );
         }
@@ -2022,116 +2024,176 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           work: work,
           selectedId: library.progressByWorkId[work.id]?.episodeId,
         );
-        final page = ReeloPage(
-          bottomPadding: 32,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        return _layout(context, work, info: info, selection: selection);
+      },
+    );
+  }
+
+  Widget _layout(
+    BuildContext context,
+    Work work, {
+    required Widget info,
+    Widget? selection,
+  }) {
+    final episodes = selection ?? const _CatalogSkeleton(showHero: false);
+    final page = ReeloPage(
+      bottomPadding: 32,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  const _PageBack(),
-                  const Spacer(),
-                  if (work.isRemote)
-                    IconButton(
-                      tooltip: '复制作品链接',
-                      icon: const Icon(Icons.ios_share_rounded),
-                      onPressed: () async {
-                        final link = Uri.https('hongguoduanju.com', '/detail', {
-                          'series_id': work.id.substring(3),
-                        });
-                        try {
-                          await Clipboard.setData(
-                            ClipboardData(text: link.toString()),
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('作品链接已复制')),
-                            );
-                          }
-                        } on PlatformException {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('暂时无法复制链接')),
-                            );
-                          }
-                        }
-                      },
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth > 760) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 5, child: info),
-                        const SizedBox(width: 40),
-                        Expanded(flex: 4, child: selection),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [info, const SizedBox(height: 30), selection],
-                  );
-                },
-              ),
-              FutureBuilder<List<Work>>(
-                future: _related ??= _recommendations(work),
-                builder: (context, snapshot) {
-                  final related = snapshot.data;
-                  if (related == null || related.isEmpty) {
-                    return const SizedBox.shrink();
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const SizedBox(height: 28),
-                      const _SectionHeading(title: '同题材好剧'),
-                      const SizedBox(height: 12),
-                      _WorkRow(works: related),
-                    ],
-                  );
-                },
-              ),
+              const _PageBack(),
+              const Spacer(),
+              if (selection != null && work.isRemote)
+                IconButton(
+                  tooltip: '复制作品链接',
+                  icon: const Icon(Icons.ios_share_rounded),
+                  onPressed: () async {
+                    final link = Uri.https('hongguoduanju.com', '/detail', {
+                      'series_id': work.id.substring(3),
+                    });
+                    try {
+                      await Clipboard.setData(
+                        ClipboardData(text: link.toString()),
+                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('作品链接已复制')),
+                        );
+                      }
+                    } on PlatformException {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('暂时无法复制链接')),
+                        );
+                      }
+                    }
+                  },
+                ),
             ],
           ),
-        );
-        final dark = Theme.of(context).brightness == Brightness.dark;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                width: double.infinity,
-                height: 480,
-                child: CoverLight(
-                  work: work,
-                  builder: (context, tint) => DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: const Alignment(-.62, -.65),
-                        radius: 1.04,
-                        colors: [
-                          tint.withValues(alpha: dark ? .24 : .13),
-                          tint.withValues(alpha: 0),
+          const SizedBox(height: 16),
+          _DetailReveal(
+            hasPreview: widget.preview?.id == work.id,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth > 760) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 5, child: info),
+                          const SizedBox(width: 40),
+                          Expanded(flex: 4, child: episodes),
                         ],
-                      ),
-                    ),
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [info, const SizedBox(height: 30), episodes],
+                    );
+                  },
+                ),
+                if (selection != null)
+                  FutureBuilder<List<Work>>(
+                    future: _related ??= _recommendations(work),
+                    builder: (context, snapshot) {
+                      final related = snapshot.data;
+                      if (related == null || related.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 28),
+                          const _SectionHeading(title: '同题材好剧'),
+                          const SizedBox(height: 12),
+                          _WorkRow(works: related),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: double.infinity,
+            height: 480,
+            child: CoverLight(
+              work: work,
+              builder: (context, tint) => DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(-.62, -.65),
+                    radius: 1.04,
+                    colors: [
+                      tint.withValues(alpha: dark ? .24 : .13),
+                      tint.withValues(alpha: 0),
+                    ],
                   ),
                 ),
               ),
             ),
-            page,
-          ],
+          ),
+        ),
+        page,
+      ],
+    );
+  }
+}
+
+// The poster flies in the Navigator overlay. Keep the route surface, light and
+// back action in place while its landing area is still occupied by the poster.
+class _DetailReveal extends StatelessWidget {
+  const _DetailReveal({required this.hasPreview, required this.child});
+
+  final bool hasPreview;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = ModalRoute.of(context)?.animation;
+    if (!hasPreview ||
+        animation == null ||
+        MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        const reveal = Interval(.70, 1, curve: Curves.easeInOut);
+        final moving = !animation.isCompleted;
+        return ExcludeFocus(
+          excluding: moving,
+          child: IgnorePointer(
+            ignoring: moving,
+            child: Opacity(
+              opacity: reveal.transform(animation.value),
+              child: child,
+            ),
+          ),
         );
       },
     );
   }
 }
+
+// Interpolate opposite corners together to keep the 2:3 artwork undistorted.
+Tween<Rect?> _posterRect(Rect? from, Rect? to) =>
+    RectTween(begin: from, end: to);
 
 class _DetailCover extends StatelessWidget {
   const _DetailCover({
@@ -2176,6 +2238,7 @@ class _DetailCover extends StatelessWidget {
               child: HeroMode(
                 enabled: !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
+                  createRectTween: _posterRect,
                   tag: 'poster-${work.id}',
                   child: PosterArtwork(work: work, showMetadata: false),
                 ),
@@ -2768,6 +2831,7 @@ class PosterCard extends ConsumerWidget {
               child: HeroMode(
                 enabled: !MediaQuery.disableAnimationsOf(context),
                 child: Hero(
+                  createRectTween: _posterRect,
                   tag: 'poster-${work.id}',
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),

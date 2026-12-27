@@ -15,15 +15,52 @@ final televisionProvider = Provider<bool>((ref) {
   return ref.watch(deviceTypeProvider).asData?.value == 'tv';
 });
 
+const _detailRouteName = 'detail';
+
+class _DetailObserver extends NavigatorObserver with ChangeNotifier {
+  final _routes = <TransitionRoute<dynamic>>{};
+
+  bool get hasDetail => _routes.isNotEmpty;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _track(route);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _track(newRoute);
+  }
+
+  void _track(Route<dynamic>? route) {
+    if (route is! TransitionRoute<dynamic> ||
+        route.settings.name != _detailRouteName ||
+        !_routes.add(route)) {
+      return;
+    }
+    // The URL hides the dock on entry, but reverts before the overlay exits.
+    route.completed.whenComplete(() {
+      _routes.remove(route);
+      if (_routes.isEmpty && hasListeners) notifyListeners();
+    });
+  }
+}
+
 final routerProvider = Provider<GoRouter>((ref) {
+  final details = _DetailObserver();
   final router = GoRouter(
     routes: [
       ShellRoute(
-        builder: (context, state, child) => Consumer(
-          builder: (context, ref, _) => AppShell(
-            location: state.uri.path,
-            television: ref.watch(televisionProvider),
-            child: child,
+        observers: [details],
+        builder: (context, state, child) => ListenableBuilder(
+          listenable: details,
+          builder: (context, _) => Consumer(
+            builder: (context, ref, _) => AppShell(
+              location: state.uri.path,
+              detailVisible: details.hasDetail,
+              television: ref.watch(televisionProvider),
+              child: child,
+            ),
           ),
         ),
         routes: [
@@ -65,6 +102,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ref.read(televisionProvider);
               return CustomTransitionPage<void>(
                 key: state.pageKey,
+                name: _detailRouteName,
                 transitionDuration: skipMotion
                     ? Duration.zero
                     : ReeloMotion.page,
@@ -122,5 +160,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
   ref.onDispose(router.dispose);
+  ref.onDispose(details.dispose);
   return router;
 });

@@ -938,6 +938,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                                             child: HeroMode(
                                               enabled: motion,
                                               child: Hero(
+                                                createRectTween: _posterRect,
                                                 tag: 'poster-${current.id}',
                                                 child: PosterArtwork(
                                                   key: ValueKey(current.id),
@@ -1035,6 +1036,7 @@ class _FeaturedPosters extends StatelessWidget {
                 ? HeroMode(
                     enabled: motion,
                     child: Hero(
+                      createRectTween: _posterRect,
                       tag: 'poster-${work.id}',
                       child: PosterArtwork(
                         key: ValueKey('${work.id}-mobile'),

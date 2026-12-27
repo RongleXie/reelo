@@ -97,6 +97,46 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  for (final quickBack in [false, true]) {
+    testWidgets('dock waits for detail exit (quick back: $quickBack)', (
+      tester,
+    ) async {
+      final container = ProviderContainer(overrides: [_demoCatalog]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final router = container.read(routerProvider);
+      final dockButton = find.text('片库');
+      expect(dockButton.hitTestable(), findsOneWidget);
+      unawaited(router.push<void>('/detail/summer-letter'));
+      await tester.pump();
+      if (quickBack) {
+        await tester.pump(const Duration(milliseconds: 100));
+      } else {
+        await tester.pumpAndSettle();
+      }
+
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.byType(DetailPage), findsOneWidget);
+      expect(dockButton, findsNothing);
+      expect(dockButton.hitTestable(), findsNothing);
+
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailPage), findsNothing);
+      expect(dockButton.hitTestable(), findsOneWidget);
+      await tester.tap(dockButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(LibraryPage), findsOneWidget);
+    });
+  }
+
   testWidgets('detail route keeps reduced-motion behavior', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);

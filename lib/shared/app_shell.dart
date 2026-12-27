@@ -23,11 +23,13 @@ class AppShell extends ConsumerStatefulWidget {
   const AppShell({
     super.key,
     required this.location,
+    required this.detailVisible,
     required this.television,
     required this.child,
   });
 
   final String location;
+  final bool detailVisible;
   final bool television;
   final Widget child;
 
@@ -92,8 +94,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       },
       child: widget.child,
     );
-    final showDock = _destinations.any((item) => item.path == location);
-    final transitionedChild = showDock
+    final isRoot = _destinations.any((item) => item.path == location);
+    final showDock = isRoot && (television || !widget.detailVisible);
+    final transitionedChild = isRoot
         ? AnimatedSwitcher(
             duration: television || MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
