@@ -254,7 +254,12 @@ void main() {
       return tester.widget<Opacity>(layers.first).opacity;
     }
 
-    for (final (width, index) in [(390.0, 0), (480.0, 0), (480.0, 1)]) {
+    for (final (width, index) in [
+      (390.0, 0),
+      (390.0, 1),
+      (480.0, 0),
+      (480.0, 1),
+    ]) {
       tester.view.physicalSize = Size(width, 844);
       await tester.pumpAndSettle();
       final card = find.byType(PosterCard).at(index);
@@ -269,10 +274,19 @@ void main() {
       expect(opacity('剧情简介'), 0);
       expect(opacity('开始观看'), 0);
       expect(find.text('倒序').hitTestable(), findsNothing);
+      // The diagonal poster has now cleared the title, but still crosses
+      // the primary action. Neither control should accept input in flight.
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(opacity(title), inExclusiveRange(0, 1));
+      expect(opacity('开始观看'), 0);
+      expect(find.text('开始观看').hitTestable(), findsNothing);
       await tester.pumpAndSettle();
       expect(opacity(title), 1);
       expect(find.text('开始观看').hitTestable(), findsOneWidget);
       container.read(routerProvider).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(opacity(title), index == 0 ? inExclusiveRange(0, 1) : equals(0));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }

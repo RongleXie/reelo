@@ -2108,16 +2108,18 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final info = LayoutBuilder(
       builder: (context, constraints) {
         final edge = poster?.shelfEdge;
-        // If both right edges stay left of the title, the entire RectTween
-        // clears it. Any change in viewport invalidates the tap coordinates.
-        final titleLeft =
-            ReeloPage._sideInset(viewport.width) +
-            _DetailCover.imageWidth(constraints.maxWidth) +
-            _DetailCover.gap;
-        final aligned =
-            edge != null &&
-            edge.viewport == viewport &&
-            edge.right <= titleLeft;
+        var titleStart = headerStart;
+        if (edge != null && edge.viewport == viewport && edge.right.isFinite) {
+          // RectTween moves the right edge linearly in Hero progress. The
+          // title is clear once the remaining travel fits inside the gap.
+          final landingRight =
+              ReeloPage._sideInset(viewport.width) +
+              _DetailCover.imageWidth(constraints.maxWidth);
+          final travel = edge.right - landingRight;
+          titleStart = travel <= _DetailCover.gap
+              ? .12
+              : (1 - _DetailCover.gap / travel).clamp(.12, 1.0);
+        }
         final cover = _DetailCover(
           key: _coverKey,
           work: work,
@@ -2128,7 +2130,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            reveal(cover, aligned ? .12 : headerStart),
+            reveal(cover, titleStart),
             const SizedBox(height: 22),
             reveal(actions, headerStart),
             reveal(synopsis, synopsisStart),
