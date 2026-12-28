@@ -372,6 +372,7 @@ class _FeaturedStage extends ConsumerStatefulWidget {
 class _FeaturedStageState extends ConsumerState<_FeaturedStage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _position;
+  final _activePoster = GlobalKey();
   bool _cancelled = false;
   double _drag = 0;
   double _dragOrigin = 0;
@@ -452,7 +453,15 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
       setState(() => _opening = false);
     }
     if (featuredTint != null) {
-      PosterPreview(work, featuredTint: featuredTint).open(context);
+      // During a slide the selected poster can still move before the Hero
+      // starts, and its return target will be the settled position.
+      final source = _position.isAnimating || _drag != 0
+          ? null
+          : _activePoster.currentContext;
+      PosterPreview(
+        work,
+        featuredTint: featuredTint,
+      ).open(context, source: source);
     } else {
       // The wide photographic layout has no shared poster to fly.
       context.push('/detail/${work.id}', extra: work);
@@ -751,6 +760,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                             width: constraints.maxWidth,
                             motion: motion && choices == 2,
                             child: _FeaturedPosters(
+                              activePoster: _activePoster,
                               works: widget.works,
                               selected: widget.selected,
                               position: _position,
@@ -943,6 +953,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                                                 child ??
                                                 const SizedBox.shrink(),
                                             child: HeroMode(
+                                              key: _activePoster,
                                               enabled: motion,
                                               child: Hero(
                                                 createRectTween: _posterRect,
@@ -985,6 +996,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
 
 class _FeaturedPosters extends StatelessWidget {
   const _FeaturedPosters({
+    required this.activePoster,
     required this.works,
     required this.selected,
     required this.position,
@@ -993,6 +1005,7 @@ class _FeaturedPosters extends StatelessWidget {
     required this.motion,
   });
 
+  final Key activePoster;
   final List<Work> works;
   final int selected;
   final Animation<double> position;
@@ -1041,6 +1054,7 @@ class _FeaturedPosters extends StatelessWidget {
             onTap: active ? onOpen : () => onSelect(index),
             child: active
                 ? HeroMode(
+                    key: activePoster,
                     enabled: motion,
                     child: Hero(
                       createRectTween: _posterRect,

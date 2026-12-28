@@ -2107,7 +2107,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 
     final info = LayoutBuilder(
       builder: (context, constraints) {
-        final edge = poster?.shelfEdge;
+        final edge = poster?.sourceEdge;
         var titleStart = headerStart;
         if (edge != null && edge.viewport == viewport && edge.right.isFinite) {
           // RectTween moves the right edge linearly in Hero progress. The
@@ -2971,7 +2971,7 @@ class PosterCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         focusColor: colors.primary.withValues(alpha: .14),
         hoverColor: colors.primary.withValues(alpha: .06),
-        onTap: () => poster.openFromShelf(context),
+        onTap: () => poster.open(context, source: context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

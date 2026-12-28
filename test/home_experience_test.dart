@@ -59,6 +59,15 @@ Future<ProviderContainer> _openHome(
   return container;
 }
 
+double _detailOpacity(WidgetTester tester, String label) {
+  final text = find.descendant(
+    of: find.byType(DetailPage),
+    matching: find.text(label),
+  );
+  final layers = find.ancestor(of: text, matching: find.byType(Opacity));
+  return tester.widget<Opacity>(layers.first).opacity;
+}
+
 void main() {
   testWidgets('mobile feature keeps large text below the poster', (
     tester,
@@ -182,9 +191,12 @@ void main() {
       of: detail,
       matching: find.byType(CoverLight),
     );
-    final tint = tester.widget<DetailPage>(detail).poster?.featuredTint;
+    final preview = tester.widget<DetailPage>(detail).poster!;
+    expect(preview.sourceEdge?.right, closeTo(source.right, .001));
+    final tint = preview.featuredTint;
     expect(tint, isNotNull);
     expect(tester.widget<CoverLight>(light).initialTint, tint);
+    expect(_detailOpacity(tester, '夏风有信'), 0);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
     expect(
       tester.widget<Opacity>(synopsis.first).opacity,
@@ -193,6 +205,10 @@ void main() {
     expect(find.text('倒序').hitTestable(), findsNothing);
     expect(play.hitTestable(), findsNothing);
     expect(find.text('返回').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(_detailOpacity(tester, '夏风有信'), inExclusiveRange(0, 1));
+    expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expect(play.hitTestable(), findsNothing);
     await tester.pumpAndSettle();
     expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
     expect(find.text('倒序').hitTestable(), findsOneWidget);
@@ -216,6 +232,7 @@ void main() {
     container.read(routerProvider).pop();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
+    expect(_detailOpacity(tester, '夏风有信'), 0);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
     expect(
       tester.widget<Opacity>(synopsis.first).opacity,
@@ -225,6 +242,30 @@ void main() {
     expect(play.hitTestable(), findsNothing);
     await tester.pumpAndSettle();
     expect(tester.getRect(poster), source);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opening a moving feature waits for the new poster to clear', (
+    tester,
+  ) async {
+    final container = await _openHome(tester);
+    await tester.tap(find.byTooltip('雨夜回声'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    await tester.tap(find.text('查看详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final detail = find.byType(DetailPage);
+    final preview = tester.widget<DetailPage>(detail).poster!;
+    expect(preview.work.id, 'rain-echo');
+    expect(preview.sourceEdge, isNull);
+    expect(_detailOpacity(tester, '雨夜回声'), 0);
+    expect(find.text('开始观看').hitTestable(), findsNothing);
+    container.read(routerProvider).pop();
+    await tester.pumpAndSettle();
+    final active = find.byKey(const ValueKey('rain-echo-mobile'));
+    expect(tester.getCenter(active).dx, closeTo(195, .001));
+    expect(active.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -247,12 +288,7 @@ void main() {
     tester,
   ) async {
     final container = await _openHome(tester);
-    final detail = find.byType(DetailPage);
-    double opacity(String label) {
-      final text = find.descendant(of: detail, matching: find.text(label));
-      final layers = find.ancestor(of: text, matching: find.byType(Opacity));
-      return tester.widget<Opacity>(layers.first).opacity;
-    }
+    double opacity(String label) => _detailOpacity(tester, label);
 
     for (final (width, index) in [
       (390.0, 0),

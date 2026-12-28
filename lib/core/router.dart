@@ -24,31 +24,32 @@ class PosterPreview {
     this.work, {
     this.scope,
     this.featuredTint,
-    this.shelfEdge,
+    this.sourceEdge,
   });
 
   final Work work;
   final Key? scope;
   // Continue the featured poster's light from the first detail frame.
   final Color? featuredTint;
-  // Capture the tapped card after scrolling, without retaining its context.
-  final ({Size viewport, double right})? shelfEdge;
+  // Capture the poster after layout and scrolling, without retaining its context.
+  final ({Size viewport, double right})? sourceEdge;
 
   Object get tag => scope == null ? 'poster-${work.id}' : (scope, work.id);
 
-  void openFromShelf(BuildContext context) {
-    final card = context.findRenderObject();
-    if (card is! RenderBox || !card.hasSize) return open(context);
-    final right = card.localToGlobal(card.size.topRight(Offset.zero)).dx;
-    PosterPreview(
-      work,
-      scope: scope,
-      shelfEdge: (viewport: MediaQuery.sizeOf(context), right: right),
-    ).open(context);
-  }
-
-  void open(BuildContext context) {
-    context.push('/detail/${work.id}', extra: this);
+  void open(BuildContext context, {BuildContext? source}) {
+    final box = source?.findRenderObject();
+    final preview = box is RenderBox && box.hasSize
+        ? PosterPreview(
+            work,
+            scope: scope,
+            featuredTint: featuredTint,
+            sourceEdge: (
+              viewport: MediaQuery.sizeOf(context),
+              right: box.localToGlobal(box.size.topRight(Offset.zero)).dx,
+            ),
+          )
+        : this;
+    context.push('/detail/${work.id}', extra: preview);
   }
 }
 
