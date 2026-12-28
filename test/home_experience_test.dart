@@ -182,7 +182,7 @@ void main() {
       of: detail,
       matching: find.byType(CoverLight),
     );
-    final tint = tester.widget<DetailPage>(detail).featuredTint;
+    final tint = tester.widget<DetailPage>(detail).poster?.featuredTint;
     expect(tint, isNotNull);
     expect(tester.widget<CoverLight>(light).initialTint, tint);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
@@ -197,6 +197,9 @@ void main() {
     expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
     expect(find.text('倒序').hitTestable(), findsOneWidget);
     expect(play.hitTestable(), findsOneWidget);
+    final playStyle = DefaultTextStyle.of(tester.element(play)).style;
+    expect(playStyle.fontFamily, 'NotoSansSC');
+    expect(playStyle.fontSize, 15);
 
     final hero = find.descendant(
       of: find.byType(DetailPage),
@@ -234,9 +237,84 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
     final detail = tester.widget<DetailPage>(find.byType(DetailPage));
     expect(detail.preview?.id, 'summer-letter');
-    expect(detail.posterTag, isNull);
+    expect(detail.poster, isNull);
     expect(find.text('开始观看').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shelf reveal keeps titles clear of diagonal poster flights', (
+    tester,
+  ) async {
+    final container = await _openHome(tester);
+    final detail = find.byType(DetailPage);
+    double opacity(String label) {
+      final text = find.descendant(of: detail, matching: find.text(label));
+      final layers = find.ancestor(of: text, matching: find.byType(Opacity));
+      return tester.widget<Opacity>(layers.first).opacity;
+    }
+
+    for (final (width, index) in [(390.0, 0), (480.0, 0), (480.0, 1)]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      final card = find.byType(PosterCard).at(index);
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      final title = tester.widget<PosterCard>(card).work.title;
+      await tester.tap(card);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(opacity(title), index == 0 ? inExclusiveRange(0, 1) : equals(0));
+      expect(opacity('选集'), inExclusiveRange(0, 1));
+      expect(opacity('剧情简介'), 0);
+      expect(opacity('开始观看'), 0);
+      expect(find.text('倒序').hitTestable(), findsNothing);
+      await tester.pumpAndSettle();
+      expect(opacity(title), 1);
+      expect(find.text('开始观看').hitTestable(), findsOneWidget);
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('remote detail preserves its cover and compact genre label', (
+    tester,
+  ) async {
+    final source = _PendingDetailCatalog();
+    const work = Work(
+      id: 'summer-letter',
+      title: '夏风有信',
+      tagline: '',
+      description: '',
+      genres: ['爱情', '都市爱情', '先婚后爱'],
+      episodes: [],
+      isRemote: true,
+      posterColors: [0xFF303349, 0xFF1D1D1E],
+      accentColor: 0xFF6633EE,
+      badge: '',
+    );
+    source.recommendations = [work];
+    await _openHome(tester, source: source, size: const Size(320, 700));
+    await tester.tap(find.byKey(const ValueKey('summer-letter-mobile')));
+    await tester.pumpAndSettle();
+    final cover = find.descendant(
+      of: find.byType(DetailPage),
+      matching: find.byType(Hero),
+    );
+    final preview = tester.getRect(cover);
+    expect(find.byTooltip('复制作品链接'), findsNothing);
+    source.pending.complete(work);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('复制作品链接'), findsOneWidget);
+    expect(tester.getRect(cover), preview);
+    const all = '爱情 · 都市爱情 · 先婚后爱';
+    final genres = tester.widget<Text>(find.text('爱情 · 都市爱情'));
+    expect(genres.semanticsLabel, all);
+    expect(genres.maxLines, 1);
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.text(all), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

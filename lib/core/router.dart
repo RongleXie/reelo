@@ -20,14 +20,32 @@ const _detailRouteName = 'detail';
 /// Only the selected poster should pair with the next route. A related shelf
 /// can contain the same works as the home page or an earlier detail page.
 class PosterPreview {
-  const PosterPreview(this.work, {this.scope, this.featuredTint});
+  const PosterPreview(
+    this.work, {
+    this.scope,
+    this.featuredTint,
+    this.shelfEdge,
+  });
 
   final Work work;
   final Key? scope;
   // Continue the featured poster's light from the first detail frame.
   final Color? featuredTint;
+  // Capture the tapped card after scrolling, without retaining its context.
+  final ({Size viewport, double right})? shelfEdge;
 
   Object get tag => scope == null ? 'poster-${work.id}' : (scope, work.id);
+
+  void openFromShelf(BuildContext context) {
+    final card = context.findRenderObject();
+    if (card is! RenderBox || !card.hasSize) return open(context);
+    final right = card.localToGlobal(card.size.topRight(Offset.zero)).dx;
+    PosterPreview(
+      work,
+      scope: scope,
+      shelfEdge: (viewport: MediaQuery.sizeOf(context), right: right),
+    ).open(context);
+  }
 
   void open(BuildContext context) {
     context.push('/detail/${work.id}', extra: this);
@@ -133,8 +151,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                     state.pathParameters['workId']!,
                   ),
                   preview: extra is Work ? extra : poster?.work,
-                  posterTag: poster?.tag,
-                  featuredTint: poster?.featuredTint,
+                  poster: poster,
                 ),
                 transitionsBuilder:
                     (context, animation, secondaryAnimation, child) {

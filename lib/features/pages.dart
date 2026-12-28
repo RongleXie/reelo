@@ -1841,14 +1841,12 @@ class DetailPage extends ConsumerStatefulWidget {
     super.key,
     required this.workId,
     this.preview,
-    this.posterTag,
-    this.featuredTint,
+    this.poster,
   });
 
   final String workId;
   final Work? preview;
-  final Object? posterTag;
-  final Color? featuredTint;
+  final PosterPreview? poster;
 
   @override
   ConsumerState<DetailPage> createState() => _DetailPageState();
@@ -1858,12 +1856,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   // Keep the in-flight Hero mounted as the preview gives way to the full page.
   final _coverKey = GlobalKey();
   final _relatedScope = UniqueKey();
+  CurvedAnimation? _posterFlight;
   late Future<Work?> _work;
   bool _expanded = false;
   Future<List<Work>>? _related;
 
-  Object? get _posterTag =>
-      widget.preview?.id == widget.workId ? widget.posterTag : null;
+  PosterPreview? get _poster =>
+      widget.poster?.work.id == widget.workId ? widget.poster : null;
 
   Future<List<Work>> _recommendations(Work work) async {
     final catalog = ref.read(catalogRepositoryProvider);
@@ -1881,6 +1880,29 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context)?.animation;
+    if (_posterFlight?.parent == route) return;
+    _posterFlight?.dispose();
+    // Follow the Hero's travel, including a reversal before it lands. A
+    // late catalog response must not restart the reveal or change its curve.
+    _posterFlight = route == null
+        ? null
+        : CurvedAnimation(
+            parent: route,
+            curve: Curves.fastOutSlowIn,
+            reverseCurve: Curves.fastOutSlowIn.flipped,
+          );
+  }
+
+  @override
+  void dispose() {
+    _posterFlight?.dispose();
+    super.dispose();
   }
 
   @override
@@ -1952,19 +1974,16 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             return _layout(
               context,
               preview,
-              header: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _DetailCover(
-                    key: _coverKey,
-                    work: preview,
-                    posterTag: _posterTag,
-                    preview: true,
-                  ),
-                  const SizedBox(height: 22),
-                  const _DetailInfoSkeleton(),
-                ],
+              actions: const _DetailActionLayout(
+                primary: SizedBox(height: 48, child: _SkeletonBlock()),
+                favorite: SizedBox(
+                  width: 84,
+                  height: 44,
+                  child: _SkeletonBlock(),
+                ),
+                follow: SizedBox.square(dimension: 44, child: _SkeletonBlock()),
               ),
+              synopsis: const _DetailInfoSkeleton(),
             );
           }
           return const ReeloPage(
@@ -1994,16 +2013,9 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         final saved = library.progressByWorkId[work.id];
         final missing =
             saved != null && !work.episodes.any((e) => e.id == saved.episodeId);
-        final header = Column(
+        final actions = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _DetailCover(
-              key: _coverKey,
-              work: work,
-              posterTag: _posterTag,
-              progress: saved,
-            ),
-            const SizedBox(height: 22),
             _DetailActions(
               work: work,
               favorite: library.isFavorite(work.id),
@@ -2061,7 +2073,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
         return _layout(
           context,
           work,
-          header: header,
+          actions: actions,
+          progress: saved,
           synopsis: synopsis,
           selection: selection,
         );
@@ -2072,30 +2085,60 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   Widget _layout(
     BuildContext context,
     Work work, {
-    required Widget header,
-    Widget? synopsis,
+    required Widget actions,
+    required Widget synopsis,
+    WatchProgress? progress,
     Widget? selection,
   }) {
-    // The feature enters from the top. A shelf poster can cross the whole
-    // screen, so keep its path clear until it reaches the detail cover.
-    Widget reveal(Widget child, {bool outsideFlightPath = false}) {
-      if (_posterTag == null) return child;
-      return _DetailReveal(
-        early: outsideFlightPath && widget.featuredTint != null,
-        child: child,
-      );
+    final viewport = MediaQuery.sizeOf(context);
+    final wide = viewport.width >= 704;
+    final poster = _poster;
+    final featured = poster?.featuredTint != null;
+    // A shelf poster clears the lower rows before the synopsis and actions.
+    // The wide feature instead crosses the episode column from the right.
+    final headerStart = wide ? .98 : .95;
+    final synopsisStart = featured ? (viewport.width < 430 ? .12 : .48) : .88;
+    final rowsStart = featured && !wide ? .12 : .68;
+    Widget reveal(Widget child, double start) {
+      final flight = _posterFlight;
+      if (poster == null || flight == null) return child;
+      return _DetailReveal(flight: flight, start: start, child: child);
     }
 
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        reveal(header),
-        if (synopsis != null) reveal(synopsis, outsideFlightPath: true),
-      ],
+    final info = LayoutBuilder(
+      builder: (context, constraints) {
+        final edge = poster?.shelfEdge;
+        // If both right edges stay left of the title, the entire RectTween
+        // clears it. Any change in viewport invalidates the tap coordinates.
+        final titleLeft =
+            ReeloPage._sideInset(viewport.width) +
+            _DetailCover.imageWidth(constraints.maxWidth) +
+            _DetailCover.gap;
+        final aligned =
+            edge != null &&
+            edge.viewport == viewport &&
+            edge.right <= titleLeft;
+        final cover = _DetailCover(
+          key: _coverKey,
+          work: work,
+          posterTag: poster?.tag,
+          progress: progress,
+          preview: selection == null,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            reveal(cover, aligned ? .12 : headerStart),
+            const SizedBox(height: 22),
+            reveal(actions, headerStart),
+            reveal(synopsis, synopsisStart),
+          ],
+        );
+      },
     );
     final episodes = reveal(
       selection ?? const _DetailEpisodesSkeleton(),
-      outsideFlightPath: true,
+      rowsStart,
     );
     final page = ReeloPage(
       bottomPadding: 32,
@@ -2106,6 +2149,8 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             children: [
               const _PageBack(),
               const Spacer(),
+              // Reserve the remote share action while the request resolves.
+              if (work.isRemote) const SizedBox(height: 48),
               if (selection != null && work.isRemote)
                 reveal(
                   IconButton(
@@ -2133,7 +2178,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                       }
                     },
                   ),
-                  outsideFlightPath: true,
+                  rowsStart,
                 ),
             ],
           ),
@@ -2174,7 +2219,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
                       _WorkRow(works: related, posterScope: _relatedScope),
                     ],
                   ),
-                  outsideFlightPath: true,
+                  rowsStart,
                 );
               },
             ),
@@ -2192,7 +2237,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             height: 480,
             child: CoverLight(
               work: work,
-              initialTint: _posterTag == null ? null : widget.featuredTint,
+              initialTint: poster?.featuredTint,
               builder: (context, tint) => DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: RadialGradient(
@@ -2215,32 +2260,31 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 }
 
 class _DetailReveal extends StatelessWidget {
-  const _DetailReveal({required this.early, required this.child});
+  const _DetailReveal({
+    required this.flight,
+    required this.start,
+    required this.child,
+  });
 
-  final bool early;
+  final Animation<double> flight;
+  final double start;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final animation = ModalRoute.of(context)?.animation;
-    if (animation == null) return child;
     final reduced = MediaQuery.disableAnimationsOf(context);
-    // On wide layouts the featured poster travels across the episode column.
-    final wide = MediaQuery.sizeOf(context).width >= 704;
-    final reveal = early
-        ? Interval(wide ? .50 : .18, .92, curve: Curves.easeInOut)
-        : Interval(wide ? .82 : .68, 1, curve: ReeloMotion.enter);
+    final reveal = Interval(start, 1);
     return AnimatedBuilder(
-      animation: animation,
+      animation: flight,
       child: child,
       builder: (context, child) {
-        final moving = !animation.isCompleted;
+        final moving = !flight.isCompleted;
         return ExcludeFocus(
           excluding: moving,
           child: IgnorePointer(
             ignoring: moving,
             child: Opacity(
-              opacity: reduced ? 1 : reveal.transform(animation.value),
+              opacity: reduced ? 1 : reveal.transform(flight.value),
               child: child,
             ),
           ),
@@ -2268,6 +2312,10 @@ class _DetailCover extends StatelessWidget {
   final WatchProgress? progress;
   final bool preview;
 
+  static const gap = 18.0;
+  static double imageWidth(double width) =>
+      (width > 420 ? 132.0 : width * .34).clamp(104.0, 150.0);
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -2281,9 +2329,12 @@ class _DetailCover extends StatelessWidget {
           '公开 $available / 共 $count 集',
         _ => _workEpisodeLabel(work),
       };
-      final imageWidth =
-          (constraints.maxWidth > 420 ? 132.0 : constraints.maxWidth * 0.34)
-              .clamp(104.0, 150.0);
+      final imageWidth = _DetailCover.imageWidth(constraints.maxWidth);
+      const genreSize = 12.0;
+      final genreLabel = work.genres.take(3).join(' · ');
+      final compactGenres =
+          constraints.maxWidth - imageWidth - gap <
+          14 * MediaQuery.textScalerOf(context).scale(genreSize);
       final savedEpisode = progress == null
           ? null
           : work.episodes
@@ -2308,7 +2359,7 @@ class _DetailCover extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 18),
+          const SizedBox(width: gap),
           Expanded(
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: imageWidth * 1.5),
@@ -2353,11 +2404,14 @@ class _DetailCover extends StatelessWidget {
                   if (work.genres.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Text(
-                      work.genres.take(3).join(' · '),
-                      maxLines: 2,
+                      compactGenres
+                          ? work.genres.take(2).join(' · ')
+                          : genreLabel,
+                      semanticsLabel: genreLabel,
+                      maxLines: compactGenres ? 1 : 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: genreSize,
                         height: 1.4,
                         color: colors.onSurfaceVariant,
                         fontWeight: FontWeight.w600,
@@ -2491,7 +2545,10 @@ class _DetailActions extends ConsumerWidget {
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
           visualDensity: VisualDensity.standard,
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         onPressed: episode == null
             ? null
@@ -2912,7 +2969,7 @@ class PosterCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         focusColor: colors.primary.withValues(alpha: .14),
         hoverColor: colors.primary.withValues(alpha: .06),
-        onTap: () => poster.open(context),
+        onTap: () => poster.openFromShelf(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -3320,21 +3377,22 @@ class ReeloPage extends StatelessWidget {
   final ScrollController? controller;
   final Widget child;
 
+  static const _maxWidth = 1120.0;
+  static double _padding(double width) => width < 600 ? 20 : 32;
+  static double _sideInset(double width) =>
+      ((width - _maxWidth) / 2).clamp(_padding(width), double.infinity);
+
   @override
   Widget build(BuildContext context) {
+    final padding = _padding(MediaQuery.sizeOf(context).width);
     return SingleChildScrollView(
       physics: physics,
       controller: controller,
-      padding: EdgeInsets.fromLTRB(
-        MediaQuery.sizeOf(context).width < 600 ? 20 : 32,
-        16,
-        MediaQuery.sizeOf(context).width < 600 ? 20 : 32,
-        bottomPadding,
-      ),
+      padding: EdgeInsets.fromLTRB(padding, 16, padding, bottomPadding),
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
+          constraints: const BoxConstraints(maxWidth: _maxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -3548,11 +3606,6 @@ class _DetailInfoSkeleton extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _DetailActionLayout(
-          primary: SizedBox(height: 48, child: _SkeletonBlock()),
-          favorite: SizedBox(width: 84, height: 44, child: _SkeletonBlock()),
-          follow: SizedBox.square(dimension: 44, child: _SkeletonBlock()),
-        ),
         const SizedBox(height: 28),
         const SizedBox(width: 88, height: 18, child: _SkeletonBlock()),
         for (final width in [1.0, .92, .62])
