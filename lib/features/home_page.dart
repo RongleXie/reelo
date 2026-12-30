@@ -10,6 +10,7 @@ class HomePage extends ConsumerStatefulWidget {
 class _HomePageState extends ConsumerState<HomePage> {
   late Future<_HomeCatalog> _catalog;
   int _selected = 0;
+  int _refreshRequest = 0;
 
   @override
   void initState() {
@@ -19,33 +20,34 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   void _load() {
     _selected = 0;
-    _catalog = _fetch();
+    _refreshRequest++;
+    _catalog = _fetch(ref.read(catalogRepositoryProvider));
   }
 
-  Future<_HomeCatalog> _fetch({bool refresh = false}) async {
-    final source = ref.read(catalogRepositoryProvider);
+  Future<_HomeCatalog> _fetch(
+    CatalogRepository source, {
+    bool refresh = false,
+  }) async {
     final works = await (refresh
         ? source.refreshFeatured()
         : source.featured());
     final seen = <String>{};
     final unique = works.where((w) => seen.add(w.id)).toList();
-    // Only link to genres the current source can actually filter on.
-    final genres = unique.length < 4
-        ? const <String>[]
-        : await source.genres().catchError((_) => const <String>[]);
-    return _HomeCatalog(unique, genres);
+    return _HomeCatalog(unique, source);
   }
 
   Future<void> _refresh() async {
+    final request = ++_refreshRequest;
+    final source = ref.read(catalogRepositoryProvider);
     try {
-      final fresh = await _fetch(refresh: true);
-      if (!mounted) return;
+      final fresh = await _fetch(source, refresh: true);
+      if (!mounted || request != _refreshRequest) return;
       setState(() {
         _selected = 0;
         _catalog = Future.value(fresh);
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && request == _refreshRequest) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('刷新失败，已保留上次加载的内容')));
@@ -55,6 +57,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(catalogRepositoryProvider, (_, _) => setState(_load));
     final library = ref.watch(libraryProvider);
     final tv = ref.watch(televisionProvider);
     return FutureBuilder<_HomeCatalog>(
@@ -66,7 +69,10 @@ class _HomePageState extends ConsumerState<HomePage> {
           );
         }
         final data = snapshot.data;
-        if (data == null) return const ReeloPage(child: ReeloLoading());
+        if (data == null ||
+            !identical(data.source, ref.read(catalogRepositoryProvider))) {
+          return const ReeloPage(child: ReeloLoading());
+        }
         if (data.works.isEmpty) {
           return ReeloPage(
             child: ReeloEmptyState(
@@ -78,113 +84,131 @@ class _HomePageState extends ConsumerState<HomePage> {
             ),
           );
         }
-        final options = data.works.take(4).toList();
-        final current = options[_selected];
-        final recent = library.recentProgress
-            .take(4)
-            .map((p) => p.workId)
-            .where((id) => id != current.id)
-            .toList();
-        final shelves = data.shelves({current.id, ...recent});
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: ReeloPage(
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!tv)
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: ReeloWordmark(),
+        return FutureBuilder<List<String>>(
+          key: ObjectKey(data),
+          // Subscribe as the request starts, including synchronous failures.
+          future: data.genres ??= data.works.length < 4
+              ? Future.value(const <String>[])
+              : Future.sync(data.source.genres),
+          builder: (context, genreSnapshot) {
+            final options = data.works.take(4).toList();
+            final current = options[_selected];
+            final recent = library.recentProgress
+                .take(4)
+                .map((p) => p.workId)
+                .where((id) => id != current.id)
+                .toList();
+            final genres = genreSnapshot.connectionState == ConnectionState.done
+                ? genreSnapshot.data ?? const <String>[]
+                : const <String>[];
+            final shelves = data.shelves({current.id, ...recent}, genres);
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ReeloPage(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!tv)
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: ReeloWordmark(),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => context.go('/discover'),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          foregroundColor: Theme.of(
-                            context,
-                          ).colorScheme.onSurface,
-                          side: BorderSide(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.outlineVariant.withValues(alpha: .82),
+                          OutlinedButton.icon(
+                            onPressed: () => context.go('/discover'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(44, 44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.onSurface,
+                              side: BorderSide(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant
+                                    .withValues(alpha: .82),
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const Icon(Icons.search_rounded, size: 18),
+                            label: const Text('找剧'),
                           ),
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Icons.search_rounded, size: 18),
-                        label: const Text('找剧'),
+                        ],
                       ),
+                    _HomeGenres(
+                      snapshot: genreSnapshot,
+                      enabled: data.works.length >= 4,
+                      television: tv,
+                      onRetry: () => setState(() => data.genres = null),
+                    ),
+                    _FeaturedStage(
+                      key: ObjectKey(data),
+                      works: options,
+                      selected: _selected,
+                      progress: library.progressByWorkId[current.id],
+                      reserveProgress: options.any((item) {
+                        final fraction =
+                            library.progressByWorkId[item.id]?.fraction ?? 0;
+                        return fraction > 0 && fraction < 1;
+                      }),
+                      onSelect: (index) => setState(() => _selected = index),
+                    ),
+                    if (recent.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      _SectionHeading(
+                        title: '接着看',
+                        action: '观看记录',
+                        onAction: () => context.go('/library?tab=history'),
+                      ),
+                      const SizedBox(height: 10),
+                      _SavedWorks(ids: recent, history: true, compact: true),
                     ],
-                  ),
-                if (!tv && data.genres.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  _HomeGenreRail(genres: data.genres),
-                  const SizedBox(height: 14),
-                ] else
-                  const SizedBox(height: 12),
-                _FeaturedStage(
-                  key: ObjectKey(data),
-                  works: options,
-                  selected: _selected,
-                  progress: library.progressByWorkId[current.id],
-                  reserveProgress: options.any((item) {
-                    final fraction =
-                        library.progressByWorkId[item.id]?.fraction ?? 0;
-                    return fraction > 0 && fraction < 1;
-                  }),
-                  onSelect: (index) => setState(() => _selected = index),
-                ),
-                if (recent.isNotEmpty) ...[
-                  const SizedBox(height: 24),
-                  _SectionHeading(
-                    title: '接着看',
-                    action: '观看记录',
-                    onAction: () => context.go('/library?tab=history'),
-                  ),
-                  const SizedBox(height: 10),
-                  _SavedWorks(ids: recent, history: true, compact: true),
-                ],
-                for (final shelf in shelves.entries) ...[
-                  const SizedBox(height: 26),
-                  _SectionHeading(
-                    title: shelf.key.isEmpty
-                        ? (shelves.length == 1 ? '为你挑选' : '更多短剧')
-                        : '${shelf.key}精选',
-                    action: '全部',
-                    onAction: () => context.go(
-                      shelf.key.isEmpty
-                          ? '/discover'
-                          : Uri(
-                              path: '/discover',
-                              queryParameters: {'genre': shelf.key},
-                            ).toString(),
-                    ),
-                  ),
-                  if (shelf.key.isNotEmpty)
-                    Text(
-                      data.reason(shelf.key, shelf.value, recent),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    for (final shelf in shelves.entries) ...[
+                      const SizedBox(height: 26),
+                      _SectionHeading(
+                        title: shelf.key.isEmpty
+                            ? (shelves.length == 1 ? '为你挑选' : '更多短剧')
+                            : '${shelf.key}精选',
+                        action: '全部',
+                        onAction: () => context.go(
+                          shelf.key.isEmpty
+                              ? '/discover'
+                              : Uri(
+                                  path: '/discover',
+                                  queryParameters: {'genre': shelf.key},
+                                ).toString(),
+                        ),
                       ),
-                    ),
-                  const SizedBox(height: 12),
-                  if (shelf.key.isEmpty && shelf.value.length > 3)
-                    _WorkGrid(works: shelf.value)
-                  else
-                    _WorkRow(works: shelf.value),
-                ],
-              ],
-            ),
-          ),
+                      if (shelf.key.isNotEmpty)
+                        Text(
+                          data.reason(shelf.key, shelf.value, recent),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      const SizedBox(height: 12),
+                      if (shelf.key.isEmpty && shelf.value.length > 3)
+                        _WorkGrid(works: shelf.value)
+                      else
+                        _WorkRow(works: shelf.value),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -192,9 +216,10 @@ class _HomePageState extends ConsumerState<HomePage> {
 }
 
 class _HomeCatalog {
-  const _HomeCatalog(this.works, this.genres);
+  _HomeCatalog(this.works, this.source);
   final List<Work> works;
-  final List<String> genres;
+  final CatalogRepository source;
+  Future<List<String>>? genres;
 
   String reason(String genre, List<Work> picks, List<String> recent) {
     for (final id in recent) {
@@ -214,7 +239,7 @@ class _HomeCatalog {
     };
   }
 
-  Map<String, List<Work>> shelves(Set<String> excluded) {
+  Map<String, List<Work>> shelves(Set<String> excluded, List<String> genres) {
     final remaining = works
         .where((work) => !excluded.contains(work.id))
         .toList();
@@ -241,6 +266,129 @@ class _HomeCatalog {
     }
     if (remaining.isNotEmpty) result[''] = remaining;
     return result;
+  }
+}
+
+class _HomeGenres extends StatelessWidget {
+  const _HomeGenres({
+    required this.snapshot,
+    required this.enabled,
+    required this.television,
+    required this.onRetry,
+  });
+
+  final AsyncSnapshot<List<String>> snapshot;
+  final bool enabled;
+  final bool television;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = snapshot.connectionState != ConnectionState.done;
+    final genres = snapshot.data ?? const <String>[];
+    if (!enabled || (!waiting && !snapshot.hasError && genres.isEmpty)) {
+      return const SizedBox(height: 12);
+    }
+    if (television && !waiting && !snapshot.hasError) {
+      return const SizedBox(height: 12);
+    }
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    double textHeight(String text, TextStyle style, double width) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        locale: Localizations.maybeLocaleOf(context),
+      )..layout(maxWidth: width);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final labelStyle = theme.textTheme.labelLarge!;
+        final retryLabel = TextPainter(
+          text: TextSpan(text: '重试', style: labelStyle),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          locale: Localizations.maybeLocaleOf(context),
+        )..layout();
+        final retryWidth = math.max(64.0, retryLabel.width + 24);
+        retryLabel.dispose();
+        final messageWidth = math.max(
+          1.0,
+          constraints.maxWidth - retryWidth - 8,
+        );
+        final errorHeight = textHeight(
+          '题材加载失败',
+          theme.textTheme.bodySmall!,
+          messageWidth,
+        );
+        final waitingHeight = textHeight(
+          '正在加载题材…',
+          theme.textTheme.bodySmall!,
+          constraints.maxWidth,
+        );
+        // The rail has 8px button padding, a 7px gap and a 2px underline.
+        final railHeight =
+            textHeight(
+              '精选',
+              labelStyle.copyWith(fontSize: 13, fontWeight: FontWeight.w800),
+              constraints.maxWidth,
+            ) +
+            17;
+        final retryHeight = textHeight('重试', labelStyle, retryWidth - 24) + 16;
+        final height = [
+          48.0,
+          errorHeight,
+          waitingHeight,
+          railHeight,
+          retryHeight,
+        ].reduce(math.max);
+        return Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 14),
+          child: SizedBox(
+            height: height,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: waiting || snapshot.hasError
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            waiting ? '正在加载题材…' : '题材加载失败',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (snapshot.hasError && !waiting) ...[
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: retryWidth,
+                            child: TextButton(
+                              onPressed: onRetry,
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                              ),
+                              child: const Text('重试'),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  : _HomeGenreRail(genres: genres),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

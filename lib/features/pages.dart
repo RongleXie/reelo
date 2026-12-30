@@ -1929,6 +1929,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 
   void _load({bool refresh = false}) {
     final catalog = ref.read(catalogRepositoryProvider);
+    _related = null;
     final request = refresh
         ? catalog.refreshWork(widget.workId)
         : catalog.findWork(widget.workId);
@@ -1961,6 +1962,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(catalogRepositoryProvider, (_, _) => setState(() => _load()));
     return FutureBuilder<Work?>(
       future: _work,
       builder: (context, snapshot) {
@@ -2226,10 +2228,23 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             FutureBuilder<List<Work>>(
               future: _related ??= _recommendations(work),
               builder: (context, snapshot) {
-                final related = snapshot.data;
-                if (related == null || related.isEmpty) {
-                  return const SizedBox.shrink();
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return reveal(
+                    const _AuxiliaryRequestStatus(message: '正在加载同题材好剧…'),
+                    rowsStart,
+                  );
                 }
+                if (snapshot.hasError) {
+                  return reveal(
+                    _AuxiliaryRequestStatus(
+                      message: '同题材好剧加载失败',
+                      onRetry: () => setState(() => _related = null),
+                    ),
+                    rowsStart,
+                  );
+                }
+                final related = snapshot.data ?? const <Work>[];
+                if (related.isEmpty) return const SizedBox.shrink();
                 return reveal(
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3596,6 +3611,89 @@ class ReeloLoading extends StatelessWidget {
       child: CircularProgressIndicator(),
     ),
   );
+}
+
+class _AuxiliaryRequestStatus extends StatelessWidget {
+  const _AuxiliaryRequestStatus({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    Size measure(String text, TextStyle style, double width) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+        locale: Localizations.maybeLocaleOf(context),
+      )..layout(maxWidth: width);
+      final size = painter.size;
+      painter.dispose();
+      return size;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final label = measure(
+          '重试',
+          theme.textTheme.labelLarge!,
+          double.infinity,
+        );
+        final buttonWidth = math.max(64.0, label.width + 24);
+        final messageWidth = math.max(
+          1.0,
+          constraints.maxWidth - buttonWidth - 8,
+        );
+        final textHeight = ['正在加载同题材好剧…', '同题材好剧加载失败']
+            .map(
+              (text) => measure(
+                text,
+                theme.textTheme.bodySmall!,
+                messageWidth,
+              ).height,
+            )
+            .reduce(math.max);
+        final height = math.max(48.0, math.max(textHeight, label.height + 16));
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: SizedBox(
+            height: height,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: buttonWidth,
+                  child: onRetry == null
+                      ? null
+                      : TextButton(
+                          onPressed: onRetry,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                          ),
+                          child: const Text('重试'),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _CatalogLoadFailure extends StatelessWidget {

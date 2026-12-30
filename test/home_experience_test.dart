@@ -873,6 +873,180 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('genre recovery preserves local state at scale $scale', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final source = _RecoveringGenresCatalog();
+      final container = await _openHome(
+        tester,
+        source: source,
+        saved: 'a-1',
+        savedWorkId: 'a',
+        size: const Size(320, 700),
+      );
+      expect(find.text('正在加载题材…'), findsOneWidget);
+      final feature = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_FeaturedStage',
+      );
+      final initialRect = tester.getRect(feature);
+      source.requests.single.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      expect(find.text('题材加载失败'), findsOneWidget);
+      expect(tester.getRect(feature), initialRect);
+      await tester.ensureVisible(find.byTooltip('a'));
+      await tester.tap(find.byTooltip('a'));
+      await tester.pumpAndSettle();
+      final state = tester.state(feature);
+      final progress = container.read(libraryProvider).progressByWorkId['a'];
+      final router = container.read(routerProvider);
+      final uri = router.routerDelegate.currentConfiguration.uri;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final retry = find.widgetWithText(TextButton, '重试');
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        await tester.tap(retry);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(source.requests, hasLength(attempt + 2));
+        expect(find.text('正在加载题材…'), findsOneWidget);
+        expect(find.text('重试'), findsNothing);
+        final scroll = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(ReeloPage),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        final offset = scroll.pixels;
+        final rect = tester.getRect(feature);
+        if (attempt == 0) {
+          source.requests.last.completeError(StateError('still offline'));
+        } else {
+          source.requests.last.complete(['悬疑', '甜宠']);
+        }
+        await tester.pumpAndSettle();
+        expect(scroll.pixels, closeTo(offset, .01));
+        expect(tester.getRect(feature), rect);
+        expect(tester.state(feature), same(state));
+        expect(tester.widget<CoverLight>(find.byType(CoverLight)).work.id, 'a');
+        expect(container.read(libraryProvider).progressByWorkId['a'], progress);
+        expect(router.routerDelegate.currentConfiguration.uri, uri);
+        expect(source.featuredLoads, 1);
+        expect(source.refreshes, 0);
+        expect(tester.takeException(), isNull);
+      }
+      expect(source.requests, hasLength(3));
+      expect(find.text('悬疑精选'), findsOneWidget);
+      final genre = find.widgetWithText(TextButton, '悬疑');
+      await tester.ensureVisible(genre);
+      await tester.tap(genre);
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.uri.queryParameters['genre'],
+        '悬疑',
+      );
+    });
+  }
+
+  testWidgets('empty genres succeed and small catalogs skip genres', (
+    tester,
+  ) async {
+    final source = _RecoveringGenresCatalog();
+    await _openHome(tester, source: source);
+    source.requests.single.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('题材加载失败'), findsNothing);
+    expect(find.text('正在加载题材…'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('本期主推'), findsOneWidget);
+    source.limit = 3;
+    await tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pumpAndSettle();
+    expect(source.requests, hasLength(1));
+    expect(find.text('本期主推'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final failLate in [false, true]) {
+    testWidgets('refresh isolates late genre retry failure=$failLate', (
+      tester,
+    ) async {
+      final source = _RecoveringGenresCatalog();
+      await _openHome(tester, source: source);
+      source.requests.single.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '重试'));
+      await tester.pumpAndSettle();
+      final stale = source.requests.last;
+      await tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      source.requests.last.complete(['甜宠']);
+      await tester.pumpAndSettle();
+      if (failLate) {
+        stale.completeError(StateError('late failure'));
+      } else {
+        stale.complete(['悬疑']);
+      }
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, '甜宠'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, '悬疑'), findsNothing);
+      expect(find.text('题材加载失败'), findsNothing);
+      expect(source.refreshes, 1);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('genre retry completion is safe after disposal', (tester) async {
+    final source = _RecoveringGenresCatalog();
+    await _openHome(tester, source: source);
+    source.requests.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '重试'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+    source.requests.last.completeError(StateError('after disposal'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a new source supersedes an in-flight genre retry', (
+    tester,
+  ) async {
+    final source = _RecoveringGenresCatalog();
+    final container = await _openHome(tester, source: source);
+    source.requests.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, '重试'));
+    await tester.pumpAndSettle();
+    final stale = source.requests.last;
+    final replacement = _RecoveringGenresCatalog();
+    final backend = container.read(playerBackendProvider);
+    container.updateOverrides([
+      catalogRepositoryProvider.overrideWithValue(replacement),
+      playerBackendProvider.overrideWithValue(backend),
+    ]);
+    await tester.pumpAndSettle();
+    replacement.requests.single.complete(['甜宠']);
+    await tester.pumpAndSettle();
+    stale.completeError(StateError('old source'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextButton, '甜宠'), findsOneWidget);
+    expect(find.text('题材加载失败'), findsNothing);
+    expect(replacement.featuredLoads, 1);
+    expect(source.requests, hasLength(2));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'shelves use supported genres, deduplicate and navigate to their category',
     (tester) async {
@@ -1031,4 +1205,37 @@ class _ShelfCatalog extends DemoCatalogRepository
         badge: '',
       ),
   ];
+}
+
+class _RecoveringGenresCatalog extends _ShelfCatalog {
+  final requests = <Completer<List<String>>>[];
+  int featuredLoads = 0;
+  int? limit;
+
+  @override
+  Future<List<String>> genres() {
+    final request = Completer<List<String>>();
+    requests.add(request);
+    return request.future;
+  }
+
+  @override
+  Future<List<Work>> featured() async {
+    featuredLoads++;
+    final works = [
+      ...await super.featured(),
+      const Work(
+        id: 'extra-suspense',
+        title: '另一条线索',
+        tagline: '',
+        description: '',
+        genres: ['悬疑'],
+        episodes: [],
+        posterColors: [0xFF303349, 0xFF1D1D1E],
+        accentColor: 0xFF6633EE,
+        badge: '',
+      ),
+    ];
+    return limit == null ? works : works.take(limit!).toList();
+  }
 }

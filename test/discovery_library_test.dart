@@ -109,6 +109,26 @@ class _ProgressSource extends DemoCatalogRepository {
       workId == 'progress' ? work : null;
 }
 
+class _RecoveringRelatedSource extends _DiscoverySource {
+  final requests = <Completer<List<Work>>>[];
+  int detailLoads = 0;
+  bool relatedRequests = false;
+
+  @override
+  Future<List<Work>> featured() {
+    if (!relatedRequests) return super.featured();
+    final request = Completer<List<Work>>();
+    requests.add(request);
+    return request.future;
+  }
+
+  @override
+  Future<Work?> findWork(String workId) async {
+    detailLoads++;
+    return super.findWork(workId);
+  }
+}
+
 class _PendingActionSource extends _ProgressSource {
   _PendingActionSource({super.total = 88});
 
@@ -530,6 +550,212 @@ void main() {
       expect(find.text('作品链接已复制'), findsOneWidget);
     },
   );
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('related retries retain detail state at scale $scale', (
+      tester,
+    ) async {
+      final source = _RecoveringRelatedSource();
+      source.results[0] = _sample(source.results.first.id);
+      final container = create(source);
+      await showPage(tester, container, '/');
+      tester.view.physicalSize = const Size(320, 700);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final first = source.results.first;
+      await container
+          .read(libraryProvider.notifier)
+          .saveProgress(
+            workId: first.id,
+            episodeId: first.episodes[1].id,
+            position: const Duration(seconds: 21),
+            duration: const Duration(seconds: 45),
+          );
+      source.relatedRequests = true;
+      final router = container.read(routerProvider);
+      router.go('/detail/${first.id}');
+      await tester.pumpAndSettle();
+      expect(find.text('正在加载同题材好剧…'), findsOneWidget);
+      source.requests.single.completeError(StateError('offline'));
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('展开简介'));
+      await tap(tester, find.text('倒序'));
+      await tap(tester, find.text('65–36'));
+      final selection = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_EpisodeSelection',
+      );
+      final selectionState = tester.state(selection);
+      final progress = container
+          .read(libraryProvider)
+          .progressByWorkId[first.id];
+      final detailLoads = source.detailLoads;
+      final uri = router.routerDelegate.currentConfiguration.uri;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(find.text('同题材好剧加载失败'), findsOneWidget);
+        final retry = find.widgetWithText(TextButton, '重试');
+        await tester.ensureVisible(retry);
+        await tester.pumpAndSettle();
+        await tester.tap(retry);
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(source.requests, hasLength(attempt + 2));
+        expect(find.text('正在加载同题材好剧…'), findsOneWidget);
+        expect(find.text('重试'), findsNothing);
+        final scroll = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(ReeloPage),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        final offset = scroll.pixels;
+        if (attempt == 0) {
+          source.requests.last.completeError(StateError('still offline'));
+        } else {
+          source.requests.last.complete(source.results.take(2).toList());
+        }
+        await tester.pumpAndSettle();
+        expect(scroll.pixels, closeTo(offset, .01));
+        expect(tester.state(selection), same(selectionState));
+        expect(find.text('收起'), findsOneWidget);
+        expect(find.text('恢复正序'), findsOneWidget);
+        expect(find.byKey(ValueKey(first.episodes.last.id)), findsOneWidget);
+        expect(find.byKey(ValueKey(first.episodes.first.id)), findsNothing);
+        expect(
+          container.read(libraryProvider).progressByWorkId[first.id],
+          progress,
+        );
+        expect(router.routerDelegate.currentConfiguration.uri, uri);
+        expect(source.detailLoads, detailLoads);
+        expect(tester.takeException(), isNull);
+      }
+      expect(source.requests, hasLength(3));
+      final related = find.byType(PosterCard);
+      expect(tester.widget<PosterCard>(related).work.id, source.results[1].id);
+      source.relatedRequests = false;
+      await tap(tester, related);
+      await tap(tester, find.text('返回'));
+      expect(router.routerDelegate.currentConfiguration.uri, uri);
+      expect(find.text('收起'), findsOneWidget);
+      expect(find.text('恢复正序'), findsOneWidget);
+      expect(
+        container.read(libraryProvider).progressByWorkId[first.id],
+        progress,
+      );
+    });
+  }
+
+  testWidgets('related empty success differs from a failed request', (
+    tester,
+  ) async {
+    final source = _RecoveringRelatedSource();
+    final container = create(source);
+    await showPage(tester, container, '/');
+    source.relatedRequests = true;
+    container.read(routerProvider).go('/detail/${source.results.first.id}');
+    await tester.pumpAndSettle();
+    source.requests.single.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('正在加载同题材好剧…'), findsNothing);
+    expect(find.text('同题材好剧加载失败'), findsNothing);
+    expect(find.text('同题材好剧'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('选集'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final failLate in [false, true]) {
+    testWidgets(
+      'related retry ignores old work after navigation failure=$failLate',
+      (tester) async {
+        final source = _RecoveringRelatedSource();
+        final container = create(source);
+        await showPage(tester, container, '/');
+        source.relatedRequests = true;
+        final router = container.read(routerProvider);
+        router.go('/detail/${source.results.first.id}');
+        await tester.pumpAndSettle();
+        source.requests.single.completeError(StateError('offline'));
+        await tester.pumpAndSettle();
+        await tap(tester, find.widgetWithText(TextButton, '重试'));
+        final stale = source.requests.last;
+        final second = source.results[1];
+        router.go('/detail/${second.id}');
+        await tester.pumpAndSettle();
+        source.requests.last.complete(source.results.take(2).toList());
+        await tester.pumpAndSettle();
+        if (failLate) {
+          stale.completeError(StateError('old work'));
+        } else {
+          stale.complete([source.results[2]]);
+        }
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+          second.id,
+        );
+        expect(
+          tester.widget<PosterCard>(find.byType(PosterCard)).work.id,
+          source.results.first.id,
+        );
+        expect(find.text('同题材好剧加载失败'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('related retry completion is safe after disposal', (
+    tester,
+  ) async {
+    final source = _RecoveringRelatedSource();
+    final container = create(source);
+    await showPage(tester, container, '/');
+    source.relatedRequests = true;
+    container.read(routerProvider).go('/detail/${source.results.first.id}');
+    await tester.pumpAndSettle();
+    source.requests.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.widgetWithText(TextButton, '重试'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    source.requests.last.completeError(StateError('after disposal'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a source change supersedes an in-flight related retry', (
+    tester,
+  ) async {
+    final source = _RecoveringRelatedSource();
+    final container = create(source);
+    await showPage(tester, container, '/');
+    source.relatedRequests = true;
+    final first = source.results.first;
+    container.read(routerProvider).go('/detail/${first.id}');
+    await tester.pumpAndSettle();
+    source.requests.single.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    await tap(tester, find.widgetWithText(TextButton, '重试'));
+    final stale = source.requests.last;
+    final replacement = _RecoveringRelatedSource()..relatedRequests = true;
+    container.updateOverrides([
+      catalogRepositoryProvider.overrideWithValue(replacement),
+    ]);
+    await tester.pumpAndSettle();
+    replacement.requests.single.complete([first, replacement.results[2]]);
+    await tester.pumpAndSettle();
+    stale.completeError(StateError('previous source'));
+    await tester.pumpAndSettle();
+    expect(find.text('同题材好剧加载失败'), findsNothing);
+    expect(
+      tester.widget<PosterCard>(find.byType(PosterCard)).work.id,
+      replacement.results[2].id,
+    );
+    expect(replacement.detailLoads, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('profile counts, about and clear confirm preserve preferences', (
     tester,
