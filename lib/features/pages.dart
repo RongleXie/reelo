@@ -2147,6 +2147,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           posterTag: poster?.tag,
           progress: progress,
           preview: selection == null,
+          preserveMetadataGeometry:
+              widget.preview?.id == widget.workId &&
+              widget.preview!.isRemote &&
+              work.isRemote,
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -2358,12 +2362,14 @@ class _DetailCover extends StatelessWidget {
     required this.posterTag,
     this.progress,
     this.preview = false,
+    this.preserveMetadataGeometry = false,
   });
 
   final Work work;
   final Object? posterTag;
   final WatchProgress? progress;
   final bool preview;
+  final bool preserveMetadataGeometry;
 
   static const gap = 18.0;
   static double imageWidth(double width) =>
@@ -2417,6 +2423,34 @@ class _DetailCover extends StatelessWidget {
       final compactGenres =
           constraints.maxWidth - imageWidth - gap <
           14 * MediaQuery.textScalerOf(context).scale(genreSize);
+      final titleStyle = DefaultTextStyle.of(context).style.merge(
+        TextStyle(
+          fontSize: constraints.maxWidth < 320 ? 24 : 26,
+          height: 1.28,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+      final genreStyle = DefaultTextStyle.of(context).style.merge(
+        TextStyle(
+          fontSize: genreSize,
+          height: 1.4,
+          color: colors.onSurfaceVariant,
+          fontWeight: FontWeight.w400,
+        ),
+      );
+      final genreLines = compactGenres ? 1 : 2;
+      // Remote metadata can change after the shared poster has landed. Keep
+      // its existing line limits available throughout this detail lifecycle.
+      final titleHeight = preserveMetadataGeometry
+          ? _measureText(context, '国\n国\n国', titleStyle).height
+          : null;
+      final genreHeight = preserveMetadataGeometry
+          ? _measureText(
+              context,
+              List.filled(genreLines, '国').join('\n'),
+              genreStyle,
+            ).height
+          : null;
       final savedEpisode = progress == null
           ? null
           : work.episodes
@@ -2438,6 +2472,8 @@ class _DetailCover extends StatelessWidget {
                 : '已保存进度'}';
       final progressLabelHeight = progress == null
           ? 0.0
+          : preserveMetadataGeometry
+          ? _measureText(context, '国\n国', progressStyle).height
           : [
                   progressLabel,
                   '已保存观看记录',
@@ -2479,7 +2515,8 @@ class _DetailCover extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (work.isRemote && total == null)
+                  if (preserveMetadataGeometry ||
+                      (work.isRemote && total == null))
                     // Keep both rows independent of the arriving public count.
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2514,31 +2551,30 @@ class _DetailCover extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  Text(
-                    work.title,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: constraints.maxWidth < 320 ? 24 : 26,
-                      height: 1.28,
-                      fontWeight: FontWeight.w700,
+                  SizedBox(
+                    height: titleHeight,
+                    child: Text(
+                      work.title,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
                     ),
                   ),
-                  if (work.genres.isNotEmpty) ...[
+                  if (work.genres.isNotEmpty || preserveMetadataGeometry) ...[
                     const SizedBox(height: 12),
-                    Text(
-                      compactGenres
-                          ? work.genres.take(2).join(' · ')
-                          : genreLabel,
-                      semanticsLabel: genreLabel,
-                      maxLines: compactGenres ? 1 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: genreSize,
-                        height: 1.4,
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w400,
-                      ),
+                    SizedBox(
+                      height: genreHeight,
+                      child: work.genres.isEmpty
+                          ? null
+                          : Text(
+                              compactGenres
+                                  ? work.genres.take(2).join(' · ')
+                                  : genreLabel,
+                              semanticsLabel: genreLabel,
+                              maxLines: genreLines,
+                              overflow: TextOverflow.ellipsis,
+                              style: genreStyle,
+                            ),
                     ),
                   ],
                   if (progress != null) ...[
@@ -2547,7 +2583,14 @@ class _DetailCover extends StatelessWidget {
                       constraints: BoxConstraints(
                         minHeight: progressLabelHeight,
                       ),
-                      child: Text(progressLabel, style: progressStyle),
+                      child: Text(
+                        progressLabel,
+                        maxLines: preserveMetadataGeometry ? 2 : null,
+                        overflow: preserveMetadataGeometry
+                            ? TextOverflow.ellipsis
+                            : TextOverflow.clip,
+                        style: progressStyle,
+                      ),
                     ),
                     if (progress!.fraction > 0 && progress!.fraction < 1) ...[
                       const SizedBox(height: 8),
