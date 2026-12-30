@@ -1118,8 +1118,18 @@ void main() {
           }
 
           final waiting = geometry(pending: true);
+          debugPrint(
+            jsonEncode({
+              'detailMetadataWaiting': trajectory,
+              'width': size.width,
+              'textScale': scale,
+              'geometry': waiting,
+            }),
+          );
           expect(primary, findsNothing);
           source.pending.complete(resolved);
+          // Complete the Future microtask before drawing its first frame.
+          await tester.idle();
           await tester.pump();
           expect(headerTitle(resolved.title), findsOneWidget);
           final arrived = geometry(pending: false);
