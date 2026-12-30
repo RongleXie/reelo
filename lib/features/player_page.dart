@@ -1058,7 +1058,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                           .withValues(alpha: .28),
                       borderRadius: BorderRadius.circular(20),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: .05),
+                        color: colors.outlineVariant.withValues(alpha: .48),
                       ),
                     ),
                     child: Padding(
@@ -1074,7 +1074,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                       ).colorScheme.surface.withValues(alpha: .48),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: .05),
+                        color: colors.outlineVariant.withValues(alpha: .48),
                       ),
                     ),
                     child: Padding(
@@ -1980,7 +1980,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
               side: BorderSide(
                 color: Theme.of(
                   context,
-                ).colorScheme.outlineVariant.withValues(alpha: .72),
+                ).colorScheme.outlineVariant.withValues(alpha: .48),
               ),
             ),
             clipBehavior: Clip.antiAlias,
@@ -1991,7 +1991,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                 maxHeight: size.height * (side ? 1 : 0.74),
               ),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -2005,7 +2005,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
                             color: Theme.of(context)
                                 .colorScheme
                                 .onSurfaceVariant
-                                .withValues(alpha: .45),
+                                .withValues(alpha: .32),
                             borderRadius: BorderRadius.circular(99),
                           ),
                         ),

@@ -136,6 +136,11 @@ class _HomePageState extends ConsumerState<HomePage> {
                   works: options,
                   selected: _selected,
                   progress: library.progressByWorkId[current.id],
+                  reserveProgress: options.any((item) {
+                    final fraction =
+                        library.progressByWorkId[item.id]?.fraction ?? 0;
+                    return fraction > 0 && fraction < 1;
+                  }),
                   onSelect: (index) => setState(() => _selected = index),
                 ),
                 if (recent.isNotEmpty) ...[
@@ -149,7 +154,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   _SavedWorks(ids: recent, history: true, compact: true),
                 ],
                 for (final shelf in shelves.entries) ...[
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 26),
                   _SectionHeading(
                     title: shelf.key.isEmpty
                         ? (shelves.length == 1 ? '为你挑选' : '更多短剧')
@@ -358,12 +363,14 @@ class _FeaturedStage extends ConsumerStatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.progress,
+    required this.reserveProgress,
   });
 
   final List<Work> works;
   final int selected;
   final ValueChanged<int> onSelect;
   final WatchProgress? progress;
+  final bool reserveProgress;
 
   @override
   ConsumerState<_FeaturedStage> createState() => _FeaturedStageState();
@@ -590,6 +597,8 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 640;
               final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
+              final theme = Theme.of(context);
+              final surface = theme.scaffoldBackgroundColor;
               final backdrop = wide
                   ? current.wideAsset ?? current.featureAsset
                   : null;
@@ -618,51 +627,70 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     wide: wide,
                     large: large,
                     progress: widget.progress,
+                    titleCandidates: widget.works,
+                    reserveProgress: !wide && widget.reserveProgress,
                   ),
                 ),
               );
-              final actions = Wrap(
-                alignment: wide ? WrapAlignment.start : WrapAlignment.center,
-                spacing: wide ? 8 : 16,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: _opening ? null : () => _play(posterTint),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: wide || large ? 20 : 24,
-                      ),
-                      backgroundColor: Theme.of(context).colorScheme.primary,
-                      foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                      shape: const StadiumBorder(),
+              final actionButtons = [
+                FilledButton.icon(
+                  onPressed: _opening ? null : () => _play(posterTint),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: wide || large ? 20 : 24,
                     ),
-                    icon: _opening
-                        ? const SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(playAction.icon, size: 21),
-                    label: Text(playAction.label),
+                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                    shape: const StadiumBorder(),
                   ),
-                  TextButton(
-                    onPressed: openDetail,
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('查看详情'),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_rounded, size: 16),
-                      ],
-                    ),
+                  icon: _opening
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(playAction.icon, size: 21),
+                  label: Text(
+                    playAction.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              );
+                ),
+                TextButton(
+                  onPressed: openDetail,
+                  style: TextButton.styleFrom(
+                    foregroundColor: wide
+                        ? Colors.white.withValues(alpha: .84)
+                        : theme.colorScheme.onSurfaceVariant,
+                    textStyle: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w400,
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('查看详情'),
+                      SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_rounded, size: 16),
+                    ],
+                  ),
+                ),
+              ];
+              final actions = !wide && (large || constraints.maxWidth < 320)
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: actionButtons,
+                    )
+                  : Wrap(
+                      alignment: wide
+                          ? WrapAlignment.start
+                          : WrapAlignment.center,
+                      spacing: wide ? 8 : 16,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: actionButtons,
+                    );
               final tabs = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -677,7 +705,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                             minimumSize: const Size(44, 44),
                             padding: EdgeInsets.zero,
                             shape: const CircleBorder(),
-                            foregroundColor: Colors.white,
+                            foregroundColor: wide
+                                ? Colors.white
+                                : theme.colorScheme.onSurface,
                           ),
                           onPressed: () => select(i),
                           child: AnimatedContainer(
@@ -686,9 +716,13 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                             width: i == widget.selected ? 22 : 6,
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(3),
-                              color: i == widget.selected
-                                  ? Colors.white
-                                  : Colors.white38,
+                              color:
+                                  (wide
+                                          ? Colors.white
+                                          : theme.colorScheme.onSurface)
+                                      .withValues(
+                                        alpha: i == widget.selected ? .92 : .28,
+                                      ),
                             ),
                           ),
                         ),
@@ -703,7 +737,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                 final ambient = current.featureAsset ?? current.posterAsset;
                 final content = Stack(
                   children: [
-                    Positioned.fill(child: ColoredBox(color: panel)),
+                    Positioned.fill(
+                      child: ColoredBox(color: Color.lerp(surface, tint, .10)!),
+                    ),
                     if (ambient != null ||
                         (current.posterUrl?.isNotEmpty ?? false))
                       Positioned.fill(
@@ -715,7 +751,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                               child ?? const SizedBox.shrink(),
                           child: Opacity(
                             key: ValueKey('${current.id}-mobile-ambient'),
-                            opacity: .40,
+                            opacity: theme.brightness == Brightness.dark
+                                ? .36
+                                : .22,
                             child: ImageFiltered(
                               imageFilter: ui.ImageFilter.blur(
                                 sigmaX: 22,
@@ -731,18 +769,18 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                           ),
                         ),
                       ),
-                    const Positioned.fill(
+                    Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
-                            stops: [0, .38, .68, 1],
+                            stops: const [0, .32, .70, 1],
                             colors: [
-                              Color(0x16090B0F),
-                              Color(0x22090B0F),
-                              Color(0xC7090B0F),
-                              Color(0xF7090B0F),
+                              surface.withValues(alpha: .08),
+                              surface.withValues(alpha: .18),
+                              surface.withValues(alpha: .88),
+                              surface,
                             ],
                           ),
                         ),
@@ -750,7 +788,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     ),
                     Padding(
                       padding: EdgeInsets.only(
-                        top: 20,
+                        top: 12,
                         bottom: choices > 1 ? 2 : 20,
                       ),
                       child: Column(
@@ -769,13 +807,13 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                               motion: motion,
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 20),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: padding),
                             child: Column(
                               children: [
                                 info,
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 18),
                                 actions,
                               ],
                             ),
@@ -786,32 +824,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     ),
                   ],
                 );
-                return DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: .06),
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: .20),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: radius,
-                    child: motion
-                        ? AnimatedSize(
-                            duration: ReeloMotion.standard,
-                            curve: ReeloMotion.enter,
-                            alignment: Alignment.topCenter,
-                            child: content,
-                          )
-                        : content,
-                  ),
-                );
+                return ClipRRect(borderRadius: radius, child: content);
               }
               final posterWidth = (constraints.maxWidth * .27).clamp(
                 96.0,
@@ -1105,20 +1118,47 @@ class _FeaturedCopy extends StatelessWidget {
     required this.wide,
     required this.large,
     required this.progress,
+    required this.titleCandidates,
+    required this.reserveProgress,
   });
   final Work work;
   final Color tint;
   final bool wide;
   final bool large;
   final WatchProgress? progress;
+  final List<Work> titleCandidates;
+  final bool reserveProgress;
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
+    final colors = Theme.of(context).colorScheme;
+    final accent = colors.primary;
+    final ink = wide ? Colors.white : colors.onSurface;
     final summary = work.isRemote ? work.description : work.tagline;
     final metadata = [...work.genres.take(2), _featuredEpisodeLabel(work)];
     final progressFraction = progress?.fraction ?? 0;
     final hasProgress = progressFraction > 0 && progressFraction < 1;
+    final progressLineHeight = MediaQuery.textScalerOf(context).scale(11) * 1.4;
+    final titleStyle = DefaultTextStyle.of(context).style.merge(
+      TextStyle(
+        color: ink,
+        fontSize: wide
+            ? 42
+            : large
+            ? 24
+            : 26,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.35,
+      ),
+    );
+    final title = Text(
+      work.title,
+      textAlign: wide ? TextAlign.start : TextAlign.center,
+      maxLines: large ? 3 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: titleStyle,
+    );
     return Column(
       crossAxisAlignment: wide
           ? CrossAxisAlignment.start
@@ -1130,48 +1170,60 @@ class _FeaturedCopy extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-              child: SizedBox(width: wide ? 7 : 6, height: wide ? 7 : 6),
-            ),
             Text(
               '本期主推',
               style: TextStyle(
-                color: Color.lerp(tint, Colors.white, .72),
-                fontSize: wide ? 13 : 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
+                color: wide
+                    ? Color.lerp(tint, Colors.white, .72)
+                    : colors.onSurfaceVariant,
+                fontSize: wide ? 13 : 12,
+                fontWeight: FontWeight.w400,
+                letterSpacing: 1,
               ),
             ),
             if (work.badge.isNotEmpty && work.badge != work.sourceName)
               Text(
                 work.badge,
                 style: TextStyle(
-                  color: Colors.white.withValues(alpha: .58),
+                  color: ink.withValues(alpha: .65),
                   fontSize: wide ? 12 : 10,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
           ],
         ),
-        SizedBox(height: wide ? 14 : 9),
-        Text(
-          work.title,
-          textAlign: wide ? TextAlign.start : TextAlign.center,
-          maxLines: large ? 3 : 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: wide
-                ? 42
-                : large
-                ? 24
-                : 26,
-            height: 1.12,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.35,
+        SizedBox(height: wide ? 14 : 10),
+        if (wide)
+          title
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Reserve only the tallest title in this carousel. A short-title
+              // catalog keeps its natural height while mixed titles stay still.
+              var height = 0.0;
+              for (final candidate in titleCandidates) {
+                final painter = TextPainter(
+                  text: TextSpan(text: candidate.title, style: titleStyle),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  locale: Localizations.maybeLocaleOf(context),
+                  maxLines: large ? 3 : 2,
+                  ellipsis: '…',
+                )..layout(maxWidth: constraints.maxWidth);
+                height = math.max(height, painter.height);
+                painter.dispose();
+              }
+              return ConstrainedBox(
+                key: const ValueKey('featured-title-slot'),
+                constraints: BoxConstraints(minHeight: height),
+                child: Align(
+                  heightFactor: 1,
+                  alignment: Alignment.center,
+                  child: title,
+                ),
+              );
+            },
           ),
-        ),
         SizedBox(height: large ? 7 : 10),
         Text.rich(
           TextSpan(
@@ -1181,73 +1233,86 @@ class _FeaturedCopy extends StatelessWidget {
                   TextSpan(
                     text: '  ·  ',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: .42),
+                      color: ink.withValues(alpha: .38),
                       fontSize: wide ? 14 : 12,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w400,
                     ),
                   ),
                 TextSpan(
                   text: metadata[index],
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: .82),
-                    fontSize: wide ? 13 : 11,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
+                    color: wide
+                        ? Colors.white.withValues(alpha: .76)
+                        : colors.onSurfaceVariant,
+                    fontSize: wide ? 13 : 12,
+                    height: 1.35,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ],
             ],
           ),
+          style: TextStyle(
+            fontSize: wide ? 13 : 12,
+            height: 1.35,
+            fontWeight: FontWeight.w400,
+          ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        if (hasProgress) ...[
+        if (hasProgress || reserveProgress) ...[
           const SizedBox(height: 9),
-          Builder(
-            builder: (context) {
-              final label = Text(
-                '已看到 ${(progressFraction * 100).round()}%',
-                style: TextStyle(
-                  color: Color.lerp(tint, Colors.white, .78),
-                  fontSize: wide ? 12 : 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              );
-              final bar = Semantics(
-                container: true,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    minHeight: 3,
-                    value: progressFraction,
-                    backgroundColor: Colors.white.withValues(alpha: .18),
-                    valueColor: AlwaysStoppedAnimation(
-                      Color.lerp(tint, accent, .72),
-                    ),
-                    semanticsLabel: '观看进度',
-                    semanticsValue: '${(progressFraction * 100).round()}%',
+          if (!hasProgress)
+            SizedBox(height: progressLineHeight + 7)
+          else
+            Builder(
+              builder: (context) {
+                final label = Text(
+                  '已看到 ${(progressFraction * 100).round()}%',
+                  style: TextStyle(
+                    color: wide
+                        ? Color.lerp(tint, Colors.white, .78)
+                        : colors.onSurfaceVariant,
+                    fontSize: wide ? 12 : 11,
+                    fontWeight: FontWeight.w400,
+                    height: 1.4,
                   ),
-                ),
-              );
-              if (wide) {
-                return Row(
+                );
+                final bar = Semantics(
+                  container: true,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      minHeight: 3,
+                      value: progressFraction,
+                      backgroundColor: ink.withValues(alpha: .14),
+                      valueColor: AlwaysStoppedAnimation(
+                        Color.lerp(tint, accent, .72),
+                      ),
+                      semanticsLabel: '观看进度',
+                      semanticsValue: '${(progressFraction * 100).round()}%',
+                    ),
+                  ),
+                );
+                if (wide) {
+                  return Row(
+                    children: [
+                      label,
+                      const SizedBox(width: 8),
+                      Expanded(child: bar),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    label,
-                    const SizedBox(width: 8),
-                    Expanded(child: bar),
+                    SizedBox(height: progressLineHeight, child: label),
+                    const SizedBox(height: 4),
+                    SizedBox(width: double.infinity, child: bar),
                   ],
                 );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  label,
-                  const SizedBox(height: 4),
-                  SizedBox(width: double.infinity, child: bar),
-                ],
-              );
-            },
-          ),
+              },
+            ),
         ],
         if (wide && !large && summary.isNotEmpty) ...[
           const SizedBox(height: 14),

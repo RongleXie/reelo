@@ -117,7 +117,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         : child;
     final surface = Theme.of(context).scaffoldBackgroundColor;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final tint = location == '/' ? _coverLight : reeloAccent;
+    final colors = Theme.of(context).colorScheme;
+    final tint = location == '/' ? _coverLight : colors.primary;
     final navigation = Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.arrowLeft): PreviousFocusIntent(),
@@ -198,7 +199,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                             left: 0,
                             right: 0,
                             bottom: 0,
-                            height: 108,
+                            height: 100,
                             child: IgnorePointer(
                               child: DecoratedBox(
                                 decoration: BoxDecoration(
@@ -207,7 +208,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     end: Alignment.bottomCenter,
                                     colors: [
                                       surface.withValues(alpha: 0),
-                                      surface.withValues(alpha: 0.88),
+                                      surface.withValues(
+                                        alpha: dark ? .76 : .84,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -227,16 +230,25 @@ class _AppShellState extends ConsumerState<AppShell> {
                                   duration:
                                       MediaQuery.disableAnimationsOf(context)
                                       ? Duration.zero
-                                      : const Duration(milliseconds: 220),
+                                      : ReeloMotion.page,
+                                  curve: ReeloMotion.enter,
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(32),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: tint.withValues(
-                                          alpha: dark ? 0.09 : 0.05,
+                                        color: Colors.black.withValues(
+                                          alpha: dark ? .24 : .09,
                                         ),
-                                        blurRadius: 22,
+                                        blurRadius: 24,
                                         offset: const Offset(0, 8),
+                                      ),
+                                      BoxShadow(
+                                        color: tint.withValues(
+                                          alpha: dark ? .12 : .07,
+                                        ),
+                                        blurRadius: 30,
+                                        spreadRadius: -8,
+                                        offset: const Offset(0, 3),
                                       ),
                                     ],
                                   ),
@@ -257,23 +269,34 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             begin: Alignment.topLeft,
                                             end: Alignment.bottomRight,
                                             colors: [
+                                              Color.lerp(
+                                                dark
+                                                    ? const Color(0xFF292D36)
+                                                    : Colors.white,
+                                                tint,
+                                                .035,
+                                              )!.withValues(
+                                                alpha: dark ? .90 : .86,
+                                              ),
                                               (dark
-                                                      ? const Color(0xFF292C35)
-                                                      : Colors.white)
-                                                  .withValues(alpha: .94),
-                                              (dark
-                                                      ? const Color(0xFF15171D)
+                                                      ? const Color(0xFF16191F)
                                                       : const Color(0xFFF8F8FA))
-                                                  .withValues(alpha: .97),
+                                                  .withValues(
+                                                    alpha: dark ? .94 : .92,
+                                                  ),
                                             ],
                                           ),
                                           borderRadius: BorderRadius.circular(
                                             32,
                                           ),
                                           border: Border.all(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.12,
-                                            ),
+                                            color:
+                                                (dark
+                                                        ? Colors.white
+                                                        : colors.outline)
+                                                    .withValues(
+                                                      alpha: dark ? .13 : .16,
+                                                    ),
                                           ),
                                         ),
                                         child: navigation,
@@ -469,17 +492,17 @@ class ReeloWordmark extends StatelessWidget {
         Text(
           'Reelo',
           style: TextStyle(
-            fontSize: 29,
+            fontSize: 27,
             height: 1.1,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -1.4,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -.8,
             color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
         Container(
-          width: 6,
-          height: 6,
-          margin: const EdgeInsets.only(left: 3, bottom: 5),
+          width: 5,
+          height: 5,
+          margin: const EdgeInsets.only(left: 3, bottom: 4),
           decoration: const BoxDecoration(
             color: reeloAccent,
             shape: BoxShape.circle,
@@ -525,7 +548,7 @@ class _NavigationButton extends StatelessWidget {
               : const WidgetStatePropertyAll(Colors.transparent),
           minimumSize: const WidgetStatePropertyAll(Size(44, 50)),
           padding: WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 4, vertical: television ? 9 : 5),
+            EdgeInsets.symmetric(horizontal: 4, vertical: television ? 9 : 3),
           ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
@@ -534,8 +557,8 @@ class _NavigationButton extends StatelessWidget {
             selected
                 ? colors.onSurface
                 : dark
-                ? const Color(0xFFAEB2BE)
-                : const Color(0xFF626674),
+                ? const Color(0xFFBDC1CC)
+                : const Color(0xFF525662),
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.focused)) {
@@ -557,12 +580,30 @@ class _NavigationButton extends StatelessWidget {
         child: television
             ? Text(label, style: const TextStyle(fontSize: 20))
             : Container(
-                constraints: const BoxConstraints(minWidth: 54),
-                padding: const EdgeInsets.symmetric(vertical: 2),
+                key: ValueKey('floating-dock-$label'),
+                width: double.infinity,
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 decoration: selected
                     ? BoxDecoration(
-                        color: colors.primary.withValues(alpha: .13),
-                        borderRadius: BorderRadius.circular(20),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(
+                              colors.onSurface,
+                              colors.primary,
+                              .3,
+                            )!.withValues(alpha: dark ? .13 : .09),
+                            colors.primary.withValues(alpha: dark ? .08 : .055),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(
+                          color: colors.onSurface.withValues(
+                            alpha: dark ? .11 : .07,
+                          ),
+                        ),
                       )
                     : null,
                 child: Column(
@@ -572,20 +613,23 @@ class _NavigationButton extends StatelessWidget {
                       scale: selected ? 1.04 : 1,
                       duration: MediaQuery.disableAnimationsOf(context)
                           ? Duration.zero
-                          : ReeloMotion.fast,
+                          : ReeloMotion.standard,
                       curve: ReeloMotion.enter,
                       child: Icon(
                         icon,
-                        color: selected ? colors.primary : null,
+                        color: selected ? colors.onSurface : null,
                         size: 20,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       label,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w400,
                       ),
                     ),
                   ],

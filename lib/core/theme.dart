@@ -67,7 +67,22 @@ final reeloTheme = ThemeData(
           fontWeight: FontWeight.w400,
           height: 1.5,
         ),
+        bodySmall: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          height: 1.45,
+        ),
         labelLarge: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        labelMedium: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w400,
+          height: 1.35,
+        ),
+        labelSmall: const TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w400,
+          height: 1.3,
+        ),
       )
       .apply(
         fontFamily: 'NotoSansSC',
@@ -137,7 +152,7 @@ final reeloTheme = ThemeData(
     titleTextStyle: const TextStyle(
       color: reeloInk,
       fontSize: 20,
-      fontWeight: FontWeight.w800,
+      fontWeight: FontWeight.w700,
     ),
     contentTextStyle: const TextStyle(
       color: reeloMuted,
@@ -259,7 +274,7 @@ final reeloLightTheme = ThemeData(
     titleTextStyle: const TextStyle(
       color: Color(0xFF171520),
       fontSize: 20,
-      fontWeight: FontWeight.w800,
+      fontWeight: FontWeight.w700,
     ),
     contentTextStyle: const TextStyle(
       color: Color(0xFF615D69),

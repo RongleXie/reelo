@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' as gestures;
@@ -251,7 +252,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
                       '发现好戏',
                       style: Theme.of(context).textTheme.headlineMedium
                           ?.copyWith(
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: -.6,
                           ),
                     ),
@@ -272,12 +273,12 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             decoration: BoxDecoration(
               color: Theme.of(
                 context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: .48),
-              borderRadius: BorderRadius.circular(18),
+              ).colorScheme.surface.withValues(alpha: .82),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: Theme.of(
                   context,
-                ).colorScheme.outlineVariant.withValues(alpha: .72),
+                ).colorScheme.outlineVariant.withValues(alpha: .48),
               ),
             ),
             child: Padding(
@@ -648,7 +649,7 @@ class _GenreFilterChip extends StatelessWidget {
                         ? colors.onSurface
                         : colors.onSurfaceVariant,
                     fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
               ],
@@ -787,14 +788,14 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: Theme.of(context).brightness == Brightness.light
-                  ? Theme.of(context).colorScheme.surfaceContainerHighest
-                  : const Color(0xFF15161B),
+              color: Theme.of(
+                context,
+              ).colorScheme.surface.withValues(alpha: .82),
               borderRadius: BorderRadius.circular(30),
               border: Border.all(
                 color: Theme.of(
                   context,
-                ).colorScheme.outlineVariant.withValues(alpha: .72),
+                ).colorScheme.outlineVariant.withValues(alpha: .48),
               ),
             ),
             child: Padding(
@@ -922,7 +923,7 @@ class _LibraryTab extends StatelessWidget {
         backgroundColor: selected
             ? Theme.of(context).brightness == Brightness.light
                   ? Theme.of(context).colorScheme.surface
-                  : const Color(0xFF24262D)
+                  : Theme.of(context).colorScheme.surfaceContainerHighest
             : Colors.transparent,
         padding: const EdgeInsets.symmetric(vertical: 13),
         shape: const StadiumBorder(),
@@ -933,7 +934,10 @@ class _LibraryTab extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+            ),
           ),
           Text(
             '$count',
@@ -942,7 +946,7 @@ class _LibraryTab extends StatelessWidget {
               color: selected
                   ? Theme.of(context).colorScheme.primary
                   : Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
@@ -1553,21 +1557,25 @@ class ProfilePage extends ConsumerWidget {
             '播放偏好',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
+              color: Theme.of(
+                context,
+              ).colorScheme.surface.withValues(alpha: .82),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: .48),
               ),
             ),
             child: Material(
               color: Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(18),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
@@ -1637,7 +1645,7 @@ class ProfilePage extends ConsumerWidget {
             '数据与关于',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
               fontSize: 15,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 3),
@@ -1650,15 +1658,19 @@ class ProfilePage extends ConsumerWidget {
           const SizedBox(height: 8),
           DecoratedBox(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
+              color: Theme.of(
+                context,
+              ).colorScheme.surface.withValues(alpha: .82),
+              borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+                color: Theme.of(
+                  context,
+                ).colorScheme.outlineVariant.withValues(alpha: .48),
               ),
             ),
             child: Material(
               color: Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(18),
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
@@ -1752,9 +1764,9 @@ class _ProfileStats extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: .42),
+        color: colors.surface.withValues(alpha: .82),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: .72)),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: .48)),
       ),
       child: Material(
         color: Colors.transparent,
@@ -1816,7 +1828,7 @@ class _ProfileStat extends StatelessWidget {
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
               const SizedBox(height: 2),
@@ -1825,7 +1837,7 @@ class _ProfileStat extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 20,
                   height: 1,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1974,14 +1986,21 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             return _layout(
               context,
               preview,
+              progress: ref.watch(libraryProvider).progressByWorkId[preview.id],
               actions: const _DetailActionLayout(
-                primary: SizedBox(height: 48, child: _SkeletonBlock()),
-                favorite: SizedBox(
-                  width: 84,
-                  height: 44,
+                primaryLabel: '暂无可续播剧集',
+                primary: SizedBox(
+                  key: ValueKey('detail-primary-preview'),
+                  height: 48,
                   child: _SkeletonBlock(),
                 ),
-                follow: SizedBox.square(dimension: 44, child: _SkeletonBlock()),
+                favorite: SizedBox(
+                  key: ValueKey('detail-favorite-preview'),
+                  width: 64,
+                  height: 48,
+                  child: _SkeletonBlock(),
+                ),
+                follow: SizedBox.square(dimension: 48, child: _SkeletonBlock()),
               ),
               synopsis: const _DetailInfoSkeleton(),
             );
@@ -2300,6 +2319,23 @@ class _DetailReveal extends StatelessWidget {
 Tween<Rect?> _posterRect(Rect? from, Rect? to) =>
     RectTween(begin: from, end: to);
 
+Size _measureText(
+  BuildContext context,
+  String text,
+  TextStyle? style, {
+  double maxWidth = double.infinity,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  )..layout(maxWidth: maxWidth);
+  final size = painter.size;
+  painter.dispose();
+  return size;
+}
+
 class _DetailCover extends StatelessWidget {
   const _DetailCover({
     super.key,
@@ -2332,6 +2368,35 @@ class _DetailCover extends StatelessWidget {
         _ => _workEpisodeLabel(work),
       };
       final imageWidth = _DetailCover.imageWidth(constraints.maxWidth);
+      final copyWidth = constraints.maxWidth - imageWidth - gap;
+      final sourceStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: colors.primary,
+        letterSpacing: .4,
+        fontWeight: FontWeight.w700,
+      );
+      final countStyle = Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
+      final sourceSize = _measureText(
+        context,
+        work.sourceName,
+        sourceStyle,
+        maxWidth: copyWidth,
+      );
+      // A catalog preview can omit public episodes. Reserve the known range
+      // so its shorter count cannot move the title when detail arrives.
+      final reserveCount = work.isRemote && total != null
+          ? '公开 $total / 共 $total 集'
+          : episodeLabel;
+      final countSize = _measureText(
+        context,
+        reserveCount,
+        countStyle,
+        maxWidth: copyWidth,
+      );
+      final countHeight = sourceSize.width + 10 + countSize.width <= copyWidth
+          ? math.max(sourceSize.height, countSize.height)
+          : sourceSize.height + 4 + countSize.height;
       const genreSize = 12.0;
       final genreLabel = work.genres.take(3).join(' · ');
       final compactGenres =
@@ -2342,6 +2407,36 @@ class _DetailCover extends StatelessWidget {
           : work.episodes
                 .where((episode) => episode.id == progress!.episodeId)
                 .firstOrNull;
+      final progressStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+        fontSize: 13,
+        color: colors.primary,
+        fontWeight: FontWeight.w700,
+      );
+      // Preview episodes cannot verify availability. The local record can
+      // still reserve its header before the catalog response arrives.
+      final progressLabel = preview || savedEpisode == null
+          ? '已保存观看记录'
+          : '看到第 ${savedEpisode.number} 集 · ${progress!.isComplete
+                ? '已看完'
+                : progress!.position == Duration.zero
+                ? '尚未开始'
+                : '已保存进度'}';
+      final progressLabelHeight = progress == null
+          ? 0.0
+          : [
+                  progressLabel,
+                  '已保存观看记录',
+                  if (total != null) '看到第 $total 集 · 已保存进度',
+                ]
+                .map(
+                  (label) => _measureText(
+                    context,
+                    label,
+                    progressStyle,
+                    maxWidth: copyWidth,
+                  ).height,
+                )
+                .reduce(math.max);
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2369,28 +2464,17 @@ class _DetailCover extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        work.sourceName,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.primary,
-                          letterSpacing: .4,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        episodeLabel,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: countHeight),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(work.sourceName, style: sourceStyle),
+                        Text(episodeLabel, style: countStyle),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -2398,9 +2482,9 @@ class _DetailCover extends StatelessWidget {
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: constraints.maxWidth < 320 ? 24 : 27,
-                      height: 1.2,
-                      fontWeight: FontWeight.w800,
+                      fontSize: constraints.maxWidth < 320 ? 24 : 26,
+                      height: 1.28,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   if (work.genres.isNotEmpty) ...[
@@ -2416,23 +2500,17 @@ class _DetailCover extends StatelessWidget {
                         fontSize: genreSize,
                         height: 1.4,
                         color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
-                  if (savedEpisode != null) ...[
+                  if (progress != null) ...[
                     const SizedBox(height: 16),
-                    Text(
-                      '看到第 ${savedEpisode.number} 集 · ${progress!.isComplete
-                          ? '已看完'
-                          : progress!.position == Duration.zero
-                          ? '尚未开始'
-                          : '已保存进度'}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colors.primary,
-                        fontWeight: FontWeight.w700,
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: progressLabelHeight,
                       ),
+                      child: Text(progressLabel, style: progressStyle),
                     ),
                     if (progress!.fraction > 0 && progress!.fraction < 1) ...[
                       const SizedBox(height: 8),
@@ -2443,7 +2521,7 @@ class _DetailCover extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -2490,7 +2568,7 @@ class _DetailActions extends ConsumerWidget {
     final episode = progress == null
         ? work.episodes.firstOrNull
         : work.episodes.where((e) => e.id == progress!.episodeId).firstOrNull;
-    final favoriteButton = OutlinedButton.icon(
+    final favoriteButton = TextButton(
       onPressed: () async {
         try {
           await ref.read(libraryProvider.notifier).toggleFavorite(work.id);
@@ -2498,22 +2576,30 @@ class _DetailActions extends ConsumerWidget {
           if (context.mounted) _showStorageFailure(context);
         }
       },
-      icon: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : ReeloMotion.fast,
-        transitionBuilder: (child, animation) =>
-            ScaleTransition(scale: animation, child: child),
-        child: Icon(
-          favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-          key: ValueKey(favorite),
-          size: 19,
-        ),
-      ),
-      label: Text(favorite ? '已收藏' : '收藏'),
-      style: OutlinedButton.styleFrom(
+      style: TextButton.styleFrom(
         foregroundColor: favorite ? colors.primary : colors.onSurface,
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+        minimumSize: const Size(44, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        textStyle: Theme.of(context).textTheme.labelSmall,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : ReeloMotion.fast,
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: Icon(
+              favorite ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+              key: ValueKey(favorite),
+              size: 19,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(favorite ? '已收藏' : '收藏'),
+        ],
       ),
     );
     final followButton = IconButton.filledTonal(
@@ -2531,6 +2617,7 @@ class _DetailActions extends ConsumerWidget {
         }
       },
       style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
         foregroundColor: followed ? colors.primary : null,
         backgroundColor: followed
             ? colors.primary.withValues(alpha: .14)
@@ -2540,31 +2627,29 @@ class _DetailActions extends ConsumerWidget {
         followed ? Icons.notifications_active : Icons.notifications_none,
       ),
     );
+    final primaryLabel = episode == null
+        ? '暂无可续播剧集'
+        : progress == null
+        ? '开始观看'
+        : progress!.isComplete
+        ? '重看第 ${episode.number} 集'
+        : '续看第 ${episode.number} 集';
     return _DetailActionLayout(
+      primaryLabel: primaryLabel,
       favorite: favoriteButton,
       follow: followButton,
       primary: FilledButton.icon(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
           visualDensity: VisualDensity.standard,
-          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
+          textStyle: Theme.of(context).textTheme.labelLarge,
         ),
         onPressed: episode == null
             ? null
             : () => context.push('/play/${work.id}/${episode.id}', extra: work),
         icon: Icon(_playbackIcon(progress, episode), size: 22),
-        label: Text(
-          episode == null
-              ? '暂无可续播剧集'
-              : progress == null
-              ? '开始观看'
-              : progress!.isComplete
-              ? '重看第 ${episode.number} 集'
-              : '续看第 ${episode.number} 集',
-        ),
+        label: Text(primaryLabel),
       ),
     );
   }
@@ -2572,11 +2657,13 @@ class _DetailActions extends ConsumerWidget {
 
 class _DetailActionLayout extends StatelessWidget {
   const _DetailActionLayout({
+    required this.primaryLabel,
     required this.primary,
     required this.favorite,
     required this.follow,
   });
 
+  final String primaryLabel;
   final Widget primary;
   final Widget favorite;
   final Widget follow;
@@ -2584,15 +2671,61 @@ class _DetailActionLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      if (constraints.maxWidth < 390) {
+      final textScaler = MediaQuery.textScalerOf(context);
+      final theme = Theme.of(context);
+      final style = theme.textTheme.labelLarge;
+      const reserveLabel = '暂无可续播剧集';
+      final label = _measureText(context, primaryLabel, style);
+      final reserve = _measureText(context, reserveLabel, style);
+      // Reserve the icon, gap and padding before the two auxiliary actions.
+      final minimumWidth = math.max(
+        340.0,
+        math.max(label.width, reserve.width) + 22 + 8 + 36 + 64 + 48 + 16,
+      );
+      final stacked =
+          constraints.maxWidth < minimumWidth || textScaler.scale(1) > 1.2;
+      final labelWidth = math.max(
+        0.0,
+        constraints.maxWidth - (stacked ? 0 : 128) - 66,
+      );
+      final primaryHeight = math.max(
+        48.0,
+        math.max(
+          _measureText(
+            context,
+            primaryLabel,
+            style,
+            maxWidth: labelWidth,
+          ).height,
+          _measureText(
+            context,
+            reserveLabel,
+            style,
+            maxWidth: labelWidth,
+          ).height,
+        ),
+      );
+      final favoriteLabel = _measureText(
+        context,
+        '已收藏',
+        theme.textTheme.labelSmall,
+        maxWidth: math.max(
+          0.0,
+          (stacked ? constraints.maxWidth - 56 : 64) - 16,
+        ),
+      );
+      final favoriteHeight = math.max(48.0, favoriteLabel.height + 19 + 2 + 10);
+      if (stacked) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            primary,
+            SizedBox(height: primaryHeight, child: primary),
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(child: favorite),
+                Expanded(
+                  child: SizedBox(height: favoriteHeight, child: favorite),
+                ),
                 const SizedBox(width: 8),
                 follow,
               ],
@@ -2602,11 +2735,13 @@ class _DetailActionLayout extends StatelessWidget {
       }
       return Row(
         children: [
-          Expanded(child: primary),
-          const SizedBox(width: 10),
-          favorite,
-          const SizedBox(width: 4),
-          follow,
+          Expanded(
+            child: SizedBox(height: primaryHeight, child: primary),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(width: 64, height: favoriteHeight, child: favorite),
+          const SizedBox(width: 8),
+          SizedBox(width: 48, child: follow),
         ],
       );
     },
@@ -2814,13 +2949,13 @@ class _EpisodeNumber extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: selected
-            ? colors.primary.withValues(alpha: .16)
-            : colors.surfaceContainerHighest,
+            ? colors.primary.withValues(alpha: .12)
+            : colors.surfaceContainerHighest.withValues(alpha: .62),
         borderRadius: BorderRadius.circular(11),
         border: Border.all(
           color: selected
-              ? colors.primary.withValues(alpha: .58)
-              : colors.outlineVariant.withValues(alpha: .6),
+              ? colors.primary.withValues(alpha: .48)
+              : colors.outlineVariant.withValues(alpha: .42),
         ),
       ),
       child: InkWell(
@@ -2847,7 +2982,7 @@ class _EpisodeNumber extends StatelessWidget {
             '${episode.number}',
             style: TextStyle(
               fontSize: 15,
-              fontWeight: FontWeight.w700,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               color: colors.onSurface,
             ),
           ),
@@ -3419,25 +3554,12 @@ class _PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: const SizedBox(width: 4, height: 28),
-        ),
-        const SizedBox(width: 10),
-        Text(
-          title,
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            letterSpacing: -.8,
-          ),
-        ),
-      ],
+    return Text(
+      title,
+      style: theme.textTheme.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -.5,
+      ),
     );
   }
 }
@@ -3547,20 +3669,12 @@ class _SectionHeading extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary.withValues(alpha: .82),
-            borderRadius: BorderRadius.circular(3),
-          ),
-          child: const SizedBox(width: 3, height: 18),
-        ),
-        const SizedBox(width: 8),
         Expanded(
           child: Text(
             title,
             style: theme.textTheme.headlineSmall?.copyWith(
               fontSize: 19,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: -.35,
             ),
           ),
@@ -3571,9 +3685,9 @@ class _SectionHeading extends StatelessWidget {
             Text(
               action!,
               style: TextStyle(
-                color: theme.colorScheme.primary,
+                color: theme.colorScheme.onSurfaceVariant,
                 fontSize: 12,
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w400,
               ),
             )
           else
@@ -3582,7 +3696,11 @@ class _SectionHeading extends StatelessWidget {
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.only(left: 8),
                 minimumSize: const Size(48, 44),
-                foregroundColor: theme.colorScheme.primary,
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+                textStyle: theme.textTheme.labelMedium?.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w400,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,

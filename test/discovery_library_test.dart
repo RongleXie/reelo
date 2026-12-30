@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -106,6 +107,13 @@ class _ProgressSource extends DemoCatalogRepository {
   @override
   Future<Work?> findWork(String workId) async =>
       workId == 'progress' ? work : null;
+}
+
+class _PendingActionSource extends _ProgressSource {
+  final pending = Completer<Work?>();
+
+  @override
+  Future<Work?> findWork(String workId) => pending.future;
 }
 
 Work _sample(
@@ -776,6 +784,167 @@ void main() {
       },
     );
   }
+
+  for (final (size, scale) in [
+    (const Size(320, 700), 1.0),
+    (const Size(390, 844), 1.0),
+    (const Size(320, 700), 2.0),
+  ]) {
+    testWidgets('late detail keeps action geometry at ${size.width} / $scale', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final source = _PendingActionSource();
+      final container = create(source);
+      await showPage(tester, container, '/');
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      container
+          .read(routerProvider)
+          .push('/detail/progress', extra: source.work);
+      await tester.pumpAndSettle();
+      final previewPrimary = tester.getRect(
+        find.byKey(const ValueKey('detail-primary-preview')),
+      );
+      final previewFavorite = tester.getRect(
+        find.byKey(const ValueKey('detail-favorite-preview')),
+      );
+      final poster = find.descendant(
+        of: find.byType(DetailPage),
+        matching: find.byType(PosterArtwork),
+      );
+      final cover = tester.getRect(poster);
+      source.pending.complete(source.work);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.widgetWithText(FilledButton, '开始观看')),
+        previewPrimary,
+      );
+      expect(
+        tester.getRect(find.widgetWithText(TextButton, '收藏')),
+        previewFavorite,
+      );
+      expect(tester.getRect(poster), cover);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final complete in [false, true]) {
+    for (final available in [false, true]) {
+      testWidgets(
+        'late detail preserves saved header at 320 / 2x, complete=$complete, available=$available',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final source = _PendingActionSource();
+          final container = create(source);
+          await container
+              .read(libraryProvider.notifier)
+              .saveProgress(
+                workId: 'progress',
+                episodeId: available ? 'progress-1' : 'removed-episode',
+                position: Duration(seconds: complete ? 100 : 25),
+                duration: const Duration(seconds: 100),
+              );
+          await showPage(tester, container, '/');
+          tester.view.physicalSize = const Size(320, 700);
+          await tester.pumpAndSettle();
+          container
+              .read(routerProvider)
+              .push('/detail/progress', extra: _sample('progress', count: 0));
+          await tester.pumpAndSettle();
+          final previewPrimary = find.byKey(
+            const ValueKey('detail-primary-preview'),
+          );
+          final primaryRect = tester.getRect(previewPrimary);
+          final favoriteRect = tester.getRect(
+            find.byKey(const ValueKey('detail-favorite-preview')),
+          );
+          final poster = find.descendant(
+            of: find.byType(DetailPage),
+            matching: find.byType(PosterArtwork),
+          );
+          final coverRect = tester.getRect(poster);
+          final scroll = tester.state<ScrollableState>(
+            find.byType(Scrollable).first,
+          );
+          final scrollOffset = scroll.position.pixels;
+          expect(find.text('已保存观看记录'), findsOneWidget);
+          if (!complete) {
+            expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
+          }
+          expect(
+            find.descendant(
+              of: find.byType(DetailPage),
+              matching: find.byType(FilledButton),
+            ),
+            findsNothing,
+          );
+          final router = container.read(routerProvider);
+          final detailLocation = router.routeInformationProvider.value.uri;
+          await tester.ensureVisible(previewPrimary);
+          await tester.pumpAndSettle();
+          await tester.tap(previewPrimary);
+          await tester.pumpAndSettle();
+          expect(router.routeInformationProvider.value.uri, detailLocation);
+          // Compare in the same scroll coordinate system as the first frame.
+          scroll.position.jumpTo(scrollOffset);
+          await tester.pumpAndSettle();
+          source.pending.complete(source.work);
+          await tester.pumpAndSettle();
+          final label = available
+              ? complete
+                    ? '重看第 1 集'
+                    : '续看第 1 集'
+              : '暂无可续播剧集';
+          final primary = find.widgetWithText(FilledButton, label);
+          expect(tester.getRect(primary), primaryRect);
+          expect(
+            tester.getRect(find.widgetWithText(TextButton, '收藏')),
+            favoriteRect,
+          );
+          expect(tester.getRect(poster), coverRect);
+          expect(
+            tester.widget<FilledButton>(primary).onPressed != null,
+            available,
+          );
+          if (!available) {
+            expect(find.text('原剧集已不可用，已保留观看记录。请刷新或重新选集。'), findsOneWidget);
+            expect(find.text('刷新选集'), findsOneWidget);
+            expect(find.textContaining('看到第'), findsNothing);
+          }
+          if (!complete) {
+            expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('long saved episode action fits a regular phone row', (
+    tester,
+  ) async {
+    final container = create(_ProgressSource(count: 10000, total: 10000));
+    await container
+        .read(libraryProvider.notifier)
+        .saveProgress(
+          workId: 'progress',
+          episodeId: 'progress-10000',
+          position: const Duration(seconds: 25),
+          duration: const Duration(seconds: 100),
+        );
+    await showPage(tester, container, '/detail/progress');
+    final primary = find.widgetWithText(FilledButton, '续看第 10000 集');
+    final favorite = find.widgetWithText(TextButton, '收藏');
+    expect(
+      tester.getCenter(primary).dy,
+      closeTo(tester.getCenter(favorite).dy, .5),
+    );
+    expect(tester.getSize(find.text('续看第 10000 集')).height, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('detail cover shows saved watch percentage', (tester) async {
     final container = create(_ProgressSource());

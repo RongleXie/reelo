@@ -94,14 +94,16 @@ void main() {
     'swiping updates the featured work, shelf exclusions and dock tint',
     (tester) async {
       await _openHome(tester);
-      Color glow() => tester
-          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
-          .map((widget) => widget.decoration)
-          .whereType<BoxDecoration>()
-          .firstWhere((decoration) => decoration.boxShadow != null)
-          .boxShadow!
-          .first
-          .color;
+      Color glow() {
+        final dock = tester.widget<AnimatedContainer>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('floating-dock-首页')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        return (dock.decoration! as BoxDecoration).boxShadow!.last.color;
+      }
+
       final original = glow();
       expect(
         tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
@@ -121,8 +123,89 @@ void main() {
         tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
         'summer-letter',
       );
+      expect(glow(), original);
     },
   );
+
+  testWidgets('short featured titles keep a single-line title slot', (
+    tester,
+  ) async {
+    await _openHome(tester);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('featured-title-slot'))).height,
+      closeTo(tester.getSize(find.text('夏风有信')).height, .01),
+    );
+    expect(find.bySemanticsLabel('观看进度'), findsNothing);
+  });
+
+  for (final (size, scale) in [
+    (const Size(390, 844), 1.0),
+    (const Size(320, 700), 1.0),
+    (const Size(320, 700), 2.0),
+  ]) {
+    testWidgets(
+      'mixed title and progress states keep the feature steady at ${size.width} / $scale',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final works = await DemoCatalogRepository().featured();
+        final second = works[1];
+        const longTitle = '雨夜之后我们终于等到那封迟来的回信';
+        final longWork = Work(
+          id: second.id,
+          title: longTitle,
+          tagline: second.tagline,
+          description: second.description,
+          genres: second.genres,
+          episodes: second.episodes,
+          posterColors: second.posterColors,
+          accentColor: second.accentColor,
+          badge: second.badge,
+          posterAsset: second.posterAsset,
+        );
+        await _openHome(
+          tester,
+          source: _ChangingCatalog([works.first, longWork, works.last]),
+          saved: 'summer-letter-02',
+          size: size,
+        );
+        final initial = tester.getRect(find.byType(CoverLight));
+        final actionOffset =
+            tester.getTopLeft(find.text('查看详情')).dy - initial.top;
+        final titleHeight = tester
+            .getSize(find.byKey(const ValueKey('featured-title-slot')))
+            .height;
+
+        void expectSteady() {
+          final current = tester.getRect(find.byType(CoverLight));
+          expect(current.height, closeTo(initial.height, .01));
+          expect(
+            tester.getTopLeft(find.text('查看详情')).dy - current.top,
+            closeTo(actionOffset, .01),
+          );
+          expect(tester.takeException(), isNull);
+        }
+
+        for (final title in [longTitle, works.first.title]) {
+          final indicator = find.byTooltip(title);
+          await tester.ensureVisible(indicator);
+          await tester.pumpAndSettle();
+          await tester.tap(indicator);
+          await tester.pump();
+          for (final elapsed in [16, 74, 130]) {
+            await tester.pump(Duration(milliseconds: elapsed));
+            expectSteady();
+          }
+          await tester.pumpAndSettle();
+          expectSteady();
+        }
+        expect(
+          titleHeight,
+          greaterThan(tester.getSize(find.text(works.first.title)).height),
+        );
+      },
+    );
+  }
 
   testWidgets(
     'only the centered poster opens details and survives a quick pop',
@@ -431,55 +514,58 @@ void main() {
     },
   );
 
-  testWidgets(
-    'refresh can reorder and shrink the poster list with reduced motion',
-    (tester) async {
-      tester.platformDispatcher.accessibilityFeaturesTestValue =
-          const FakeAccessibilityFeatures(disableAnimations: true);
-      addTearDown(
-        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-      );
-      final works = await DemoCatalogRepository().featured();
-      final source = _ChangingCatalog(works);
-      await _openHome(tester, source: source);
-      final center = tester.getCenter(
-        find.byKey(const ValueKey('summer-letter-mobile')),
-      );
-      await tester.tap(find.byTooltip('雨夜回声'));
-      await tester.pump();
-      expect(
-        tester.getCenter(find.byKey(const ValueKey('rain-echo-mobile'))),
-        center,
-      );
-      await tester.pumpAndSettle();
-      Future<void> refresh(List<Work> next) async {
-        source.items = next;
-        await tester.drag(find.text('本期主推'), const Offset(0, 360));
+  for (final reducedMotion in const [false, true]) {
+    testWidgets(
+      'refresh can reorder and shrink posters with ${reducedMotion ? 'reduced' : 'standard'} motion',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reducedMotion);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final works = await DemoCatalogRepository().featured();
+        final source = _ChangingCatalog(works);
+        await _openHome(tester, source: source);
+        final center = tester.getCenter(
+          find.byKey(const ValueKey('summer-letter-mobile')),
+        );
+        await tester.tap(find.byTooltip('雨夜回声'));
+        await tester.pump();
+        if (!reducedMotion) await tester.pumpAndSettle();
+        expect(
+          tester.getCenter(find.byKey(const ValueKey('rain-echo-mobile'))),
+          center,
+        );
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }
+        Future<void> refresh(List<Work> next) async {
+          source.items = next;
+          await tester.drag(find.text('本期主推'), const Offset(0, 360));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        }
 
-      await refresh(works.reversed.toList());
-      expect(
-        find.byKey(const ValueKey('city-blueprint-mobile')),
-        findsOneWidget,
-      );
-      await refresh(works.take(2).toList());
-      await tester.dragFrom(center, const Offset(-85, 0));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('rain-echo-mobile')), findsOneWidget);
-      await refresh([works.first]);
-      await tester.dragFrom(center, const Offset(-85, 0));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('summer-letter-mobile')),
-        findsOneWidget,
-      );
-      expect(find.byTooltip('夏风有信'), findsNothing);
-      await refresh([]);
-      expect(find.text('好戏正在准备'), findsOneWidget);
-    },
-  );
+        await refresh(works.reversed.toList());
+        expect(
+          find.byKey(const ValueKey('city-blueprint-mobile')),
+          findsOneWidget,
+        );
+        await refresh(works.take(2).toList());
+        await tester.dragFrom(center, const Offset(-85, 0));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('rain-echo-mobile')), findsOneWidget);
+        await refresh([works.first]);
+        await tester.dragFrom(center, const Offset(-85, 0));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('summer-letter-mobile')),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('夏风有信'), findsNothing);
+        await refresh([]);
+        expect(find.text('好戏正在准备'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'a fourth work can be chosen while the first play request is pending',

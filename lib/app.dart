@@ -7,6 +7,7 @@ import 'core/router.dart';
 import 'core/providers.dart';
 import 'core/theme.dart';
 import 'core/motion.dart';
+import 'shared/app_shell.dart';
 
 class ReeloApp extends ConsumerWidget {
   const ReeloApp({super.key});
@@ -74,7 +75,6 @@ class _StartupRevealState extends State<_StartupReveal>
         widget.television || MediaQuery.disableAnimationsOf(context);
     final theme = Theme.of(context);
     final surface = theme.scaffoldBackgroundColor;
-    final ink = theme.colorScheme.onSurface;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -88,31 +88,7 @@ class _StartupRevealState extends State<_StartupReveal>
                 child: Center(
                   child: ScaleTransition(
                     scale: _scale,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'Reelo',
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: 30,
-                            height: 1.05,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1.5,
-                          ),
-                        ),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.only(left: 3, bottom: 4),
-                          decoration: const BoxDecoration(
-                            color: reeloAccent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
-                    ),
+                    child: const ReeloWordmark(),
                   ),
                 ),
               ),

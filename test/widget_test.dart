@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reelo/app.dart';
+import 'package:reelo/core/motion.dart';
 import 'package:reelo/core/providers.dart';
 import 'package:reelo/core/router.dart';
 import 'package:reelo/core/theme.dart';
@@ -57,6 +58,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('观看历史'), findsOneWidget);
   });
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets('dock keeps one full-width selection during rapid taps '
+        '(reduced motion: $reducedMotion)', (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reducedMotion);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        ProviderScope(overrides: [_demoCatalog], child: const ReeloApp()),
+      );
+      await tester.pumpAndSettle();
+
+      const destinations = ['首页', '发现', '片库', '我的'];
+      for (final label in ['发现', '片库', '我的', '首页', '片库']) {
+        final current = find.byKey(ValueKey('floating-dock-$label'));
+        await tester.tap(current);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        final selected = destinations.where((destination) {
+          final capsule = tester.widget<Container>(
+            find.byKey(ValueKey('floating-dock-$destination')),
+          );
+          return capsule.decoration != null;
+        });
+        expect(selected, [label]);
+        final button = find.ancestor(
+          of: current,
+          matching: find.byType(TextButton),
+        );
+        expect(
+          tester.getSize(button).width - tester.getSize(current).width,
+          closeTo(8, .01),
+        );
+        expect(tester.getSize(current).height, greaterThanOrEqualTo(44));
+        expect(
+          tester.widget<TextButton>(button).style?.splashFactory,
+          NoSplash.splashFactory,
+        );
+        final iconMotion = tester.widget<AnimatedScale>(
+          find.descendant(of: current, matching: find.byType(AnimatedScale)),
+        );
+        expect(
+          iconMotion.duration,
+          reducedMotion ? Duration.zero : ReeloMotion.standard,
+        );
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpAndSettle();
+    });
+  }
 
   testWidgets('detail route slides over an opaque surface without fading', (
     tester,
