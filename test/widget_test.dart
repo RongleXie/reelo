@@ -529,8 +529,6 @@ void main() {
   testWidgets('storage read errors are visible and recoverable', (
     tester,
   ) async {
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     const channel = MethodChannel('reelo.storage.widget-read-failure-test');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -573,8 +571,6 @@ void main() {
   testWidgets(
     'corrupt library notice respects root modal semantics and dismissal',
     (tester) async {
-      final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
       const channel = MethodChannel('reelo.storage.widget-corrupt-test');
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
