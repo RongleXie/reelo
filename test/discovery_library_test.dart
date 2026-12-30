@@ -1164,14 +1164,18 @@ void main() {
               }
             }
           }
+          expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
           await tester.ensureVisible(primary);
           await tester.pumpAndSettle();
           await tester.tap(primary);
           await tester.pumpAndSettle();
-          expect(
-            router.routeInformationProvider.value.uri.path,
-            '/play/progress/progress-1',
-          );
+          // An imperative push can leave the platform URL at the base route.
+          // Verify the page actually mounted by the action and its identity.
+          expect(find.byType(PlayerPage), findsOneWidget);
+          final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
+          expect(player.workId, resolved.id);
+          expect(player.episodeId, resolved.episodes.first.id);
+          expect(player.preview, same(resolved));
           expect(tester.takeException(), isNull);
         },
       );
