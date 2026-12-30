@@ -1949,11 +1949,16 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final library = ref.read(libraryProvider.notifier);
     try {
       await library.ensureReady();
-      if (!mounted ||
-          !identical(request, _work) ||
-          !ref.read(libraryProvider).isFollowed(work.id)) {
-        return;
-      }
+    } catch (_) {
+      // The shell already offers a retry for the failed library read.
+      return;
+    }
+    if (!mounted ||
+        !identical(request, _work) ||
+        !ref.read(libraryProvider).isFollowed(work.id)) {
+      return;
+    }
+    try {
       await library.markFollowedSeen(work.id, work.episodes.length);
     } catch (_) {
       if (mounted && identical(request, _work)) _showStorageFailure(context);

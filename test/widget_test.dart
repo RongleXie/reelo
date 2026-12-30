@@ -529,11 +529,17 @@ void main() {
   testWidgets('storage read errors are visible and recoverable', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     const channel = MethodChannel('reelo.storage.widget-read-failure-test');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     var allowRead = false;
+    final calls = <String>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
       if (call.method == 'readState' && !allowRead) {
         throw PlatformException(code: 'storage_unavailable');
       }
@@ -559,12 +565,74 @@ void main() {
     expect(find.text(message), findsOneWidget);
     expectNotice(message, '重试');
 
+    await tester.tap(find.byKey(const ValueKey('summer-letter-mobile')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailPage), findsOneWidget);
+    expect(find.textContaining('本地数据保存失败'), findsNothing);
+    await tester.tap(find.text('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailPage), findsNothing);
+    expect(find.textContaining('本地数据保存失败'), findsNothing);
+    expectNotice(message, '重试');
+    expect(calls, ['readState']);
+
     allowRead = true;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
 
+    expect(calls, ['readState', 'readState']);
     expect(find.text(message), findsNothing);
     expectNoticeAbsent(message, '重试');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('detail reports and rolls back a failed follow update', (
+    tester,
+  ) async {
+    const channel = MethodChannel('reelo.storage.widget-seen-failure-test');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const id = 'summer-letter';
+    final writes = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'readState') {
+        return jsonEncode({
+          'schemaVersion': 1,
+          'followedWorkIds': [id],
+          'followedEpisodeCounts': {id: 1},
+          'followedLatestEpisodeCounts': {id: 2},
+        });
+      }
+      if (call.method == 'writeState') {
+        writes.add(call.arguments as String);
+        throw PlatformException(code: 'storage_unavailable');
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(
+          () => LibraryController(store: LocalStateStore(channel: channel)),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+
+    final attempted = jsonDecode(writes.single) as Map<String, dynamic>;
+    expect(attempted['followedEpisodeCounts'], {id: 3});
+    expect(attempted['followedLatestEpisodeCounts'], {id: 3});
+    expect(find.textContaining('本地数据保存失败'), findsOneWidget);
+    final library = container.read(libraryProvider);
+    expect(library.followedEpisodeCounts, {id: 1});
+    expect(library.followedLatestEpisodeCounts, {id: 2});
     expect(tester.takeException(), isNull);
   });
 
