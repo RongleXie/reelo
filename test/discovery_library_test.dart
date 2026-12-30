@@ -130,9 +130,13 @@ class _RecoveringRelatedSource extends _DiscoverySource {
 }
 
 class _PendingActionSource extends _ProgressSource {
-  _PendingActionSource({super.total = 88});
+  _PendingActionSource({super.total = 88, this.resolved});
 
   final pending = Completer<Work?>();
+  final Work? resolved;
+
+  @override
+  Work get work => resolved ?? super.work;
 
   @override
   Future<Work?> findWork(String workId) => pending.future;
@@ -143,13 +147,15 @@ Work _sample(
   int count = 65,
   int? total = 88,
   String? posterUrl,
+  String? title,
+  List<String> genres = const ['悬疑'],
   Duration episodeDuration = Duration.zero,
 }) => Work(
   id: id,
-  title: '嫌疑人的秘密2藏金生死线 · $id',
+  title: title ?? '嫌疑人的秘密2藏金生死线 · $id',
   tagline: '悬疑',
   description: '神秘的线索引导他们重新走回了雨夜。' * 6,
-  genres: const ['悬疑'],
+  genres: genres,
   posterColors: const [0xff223344, 0xff334455],
   accentColor: 0xff223344,
   badge: '新剧',
@@ -1011,6 +1017,151 @@ void main() {
         }
       },
     );
+  }
+
+  for (final (trajectory, previewLong, previewGenres, previewKnown) in [
+    ('short-empty-unknown to long-genres-known', false, false, false),
+    ('long-genres-known to short-empty-unknown', true, true, true),
+    ('short-genres-known to long-empty-unknown', false, true, true),
+    ('long-empty-unknown to short-genres-known', true, false, false),
+  ]) {
+    for (final (size, scale) in [
+      (const Size(320, 700), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(320, 700), 2.0),
+      (const Size(390, 844), 2.0),
+    ]) {
+      testWidgets(
+        'metadata replacement preserves detail geometry: $trajectory at ${size.width} / $scale',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          const shortTitle = '归途';
+          const longTitle = '嫌疑人的秘密藏金生死线雨夜归来之后的最后一次告白';
+          final preview = _sample(
+            'progress',
+            count: 0,
+            total: previewKnown ? 88 : null,
+            title: previewLong ? longTitle : shortTitle,
+            genres: previewGenres ? const ['悬疑', '都市', '情感'] : const [],
+          );
+          final resolved = _sample(
+            'progress',
+            count: 2,
+            total: previewKnown ? null : 88,
+            title: previewLong ? shortTitle : longTitle,
+            genres: previewGenres ? const [] : const ['悬疑', '都市', '情感'],
+            episodeDuration: const Duration(seconds: 100),
+          );
+          final source = _PendingActionSource(resolved: resolved);
+          final container = create(source);
+          await container
+              .read(libraryProvider.notifier)
+              .saveProgress(
+                workId: 'progress',
+                episodeId: 'progress-1',
+                position: const Duration(seconds: 35),
+                duration: const Duration(seconds: 100),
+              );
+          await showPage(tester, container, '/');
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          final router = container.read(routerProvider);
+          router.push('/detail/progress', extra: preview);
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 1050));
+          expect(find.text(preview.title), findsOneWidget);
+          final scroll = tester.state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(DetailPage),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          scroll.position.jumpTo(
+            24.0.clamp(0.0, scroll.position.maxScrollExtent),
+          );
+          await tester.pump();
+          final poster = find.descendant(
+            of: find.byType(DetailPage),
+            matching: find.byType(PosterArtwork),
+          );
+          final primary = find.ancestor(
+            of: find.text('续看第 1 集'),
+            matching: find.bySubtype<FilledButton>(),
+          );
+          Map<String, List<double>> geometry({required bool pending}) {
+            List<double> edges(Finder finder) {
+              final rect = tester.getRect(finder);
+              return [rect.left, rect.top, rect.right, rect.bottom];
+            }
+
+            return {
+              'cover': edges(poster),
+              'primary': edges(
+                pending
+                    ? find.byKey(const ValueKey('detail-primary-preview'))
+                    : primary,
+              ),
+              'favorite': edges(
+                pending
+                    ? find.byKey(const ValueKey('detail-favorite-preview'))
+                    : find.widgetWithText(TextButton, '收藏'),
+              ),
+              'scrollOffset': [scroll.position.pixels],
+            };
+          }
+
+          final waiting = geometry(pending: true);
+          expect(primary, findsNothing);
+          source.pending.complete(resolved);
+          await tester.pump();
+          expect(find.text(resolved.title), findsOneWidget);
+          final arrived = geometry(pending: false);
+          await tester.pumpAndSettle();
+          final settled = geometry(pending: false);
+          debugPrint(
+            jsonEncode({
+              'detailMetadataGeometry': trajectory,
+              'width': size.width,
+              'textScale': scale,
+              'waiting': waiting,
+              'arrived': arrived,
+              'settled': settled,
+            }),
+          );
+          final countLabel = previewKnown ? '已公开 2 集' : '公开 2 / 共 88 集';
+          expect(find.text(countLabel), findsOneWidget);
+          final genre = find.byWidgetPredicate(
+            (widget) =>
+                widget is Text && widget.semanticsLabel == '悬疑 · 都市 · 情感',
+          );
+          expect(genre, previewGenres ? findsNothing : findsOneWidget);
+          expect(tester.takeException(), isNull);
+          for (final stage in [arrived, settled]) {
+            for (final key in waiting.keys) {
+              for (var edge = 0; edge < waiting[key]!.length; edge++) {
+                expect(
+                  stage[key]![edge],
+                  closeTo(waiting[key]![edge], 1),
+                  reason: '$trajectory $key edge $edge changed during load',
+                );
+              }
+            }
+          }
+          await tester.ensureVisible(primary);
+          await tester.pumpAndSettle();
+          await tester.tap(primary);
+          await tester.pumpAndSettle();
+          expect(
+            router.routeInformationProvider.value.uri.path,
+            '/play/progress/progress-1',
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 
   for (final total in <int?>[88, null]) {
