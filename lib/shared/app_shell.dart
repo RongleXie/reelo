@@ -92,9 +92,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
         return true;
       },
-      // Keep the nested navigator's modal barriers inside its own semantics
-      // boundary so they cannot hide the shell notice painted before it.
-      child: Semantics(container: true, child: widget.child),
+      child: widget.child,
     );
     final isRoot = _destinations.any((item) => item.path == location);
     final showDock = isRoot && (television || !widget.detailVisible);
@@ -117,6 +115,10 @@ class _AppShellState extends ConsumerState<AppShell> {
             child: KeyedSubtree(key: ValueKey(location), child: child),
           )
         : child;
+    // Keep the navigator's semantics boundary stable during poster Hero flights
+    // as it moves in and out of the root switcher. Its modal barriers must
+    // stay isolated from the shell notice painted before the content.
+    final content = Semantics(container: true, child: transitionedChild);
     final surface = Theme.of(context).scaffoldBackgroundColor;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final colors = Theme.of(context).colorScheme;
@@ -188,14 +190,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 _focusDestination();
                               }
                             },
-                            child: transitionedChild,
+                            child: content,
                           ),
                         ),
                       ],
                     )
                   : Stack(
                       children: [
-                        Positioned.fill(child: transitionedChild),
+                        Positioned.fill(child: content),
                         if (showDock)
                           Positioned(
                             left: 0,

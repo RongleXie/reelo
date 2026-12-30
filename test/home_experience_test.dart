@@ -253,6 +253,55 @@ void main() {
     },
   );
 
+  testWidgets('dock returns after a settled featured poster round trip', (
+    tester,
+  ) async {
+    await _openHome(tester);
+    const labels = ['首页', '发现', '片库', '我的'];
+    Finder dockItem(String label) =>
+        find.byKey(ValueKey('floating-dock-$label'));
+    final poster = find.byKey(const ValueKey('summer-letter-mobile'));
+    final hero = find.byWidgetPredicate(
+      (widget) => widget is Hero && widget.tag == 'poster-summer-letter',
+    );
+    expect(hero, findsOneWidget);
+    await tester.tap(poster);
+    await tester.pumpAndSettle();
+    final detail = find.byType(DetailPage);
+    expect(tester.widget<DetailPage>(detail).poster?.sourceEdge, isNotNull);
+    expect(find.descendant(of: detail, matching: hero), findsOneWidget);
+
+    await tester.tap(find.text('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    expect(detail, findsOneWidget);
+    for (final label in labels) {
+      expect(dockItem(label), findsNothing);
+      expect(find.semantics.byLabel(label), findsNothing);
+    }
+
+    await tester.pumpAndSettle();
+    expect(detail, findsNothing);
+    expect(poster.hitTestable(), findsOneWidget);
+    for (final label in labels) {
+      final text = find.descendant(
+        of: dockItem(label),
+        matching: find.text(label),
+      );
+      expect(text.hitTestable(), findsOneWidget);
+      expect(
+        find.semantics.byLabel(label).evaluate().single,
+        containsSemantics(isButton: true, hasTapAction: true),
+      );
+    }
+    final discover = dockItem('发现');
+    await tester.tap(discover);
+    await tester.pumpAndSettle();
+    expect(find.byType(DiscoverPage), findsOneWidget);
+    expect(tester.widget<Container>(discover).decoration, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('detail copy clears the poster path on push and pop', (
     tester,
   ) async {
