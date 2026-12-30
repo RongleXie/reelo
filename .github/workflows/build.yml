@@ -126,6 +126,20 @@ jobs:
             build/ohos/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+      - name: Restore Flutter 3.35.7 input reopening for Web only
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The OHOS fork resends config before Web semantics attaches the input.
+          # Keep show() and actual configuration changes. HAP is already uploaded.
+          source_file=packages/flutter/lib/src/widgets/editable_text.dart
+          blob=$(git -C "$FLUTTER_ROOT" hash-object "$source_file")
+          if [[ "$blob" != c4fe3d7eb89414f5b468b548866fc13c0dad3ecf ]]; then
+            echo '::error::Flutter EditableText changed. Review the Web input patch.'
+            exit 1
+          fi
+          tr -d '\r' < tool/flutter_web_reopen.patch | git -C "$FLUTTER_ROOT" apply --index -
       - name: Build Web preview
         if: github.event_name == 'workflow_dispatch'
         run: flutter build web --no-pub --no-web-resources-cdn --dart-define=REELO_SOURCE_PROXY=http://127.0.0.1:8767/

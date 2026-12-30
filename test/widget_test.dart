@@ -507,9 +507,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  void expectNotice(String message, String action) {
+    expect(
+      find.semantics.byLabel(message).evaluate().single,
+      containsSemantics(isLiveRegion: true),
+    );
+    for (final label in [action, '关闭提示']) {
+      expect(
+        find.semantics.byLabel(label).evaluate().single,
+        containsSemantics(isButton: true, hasTapAction: true),
+      );
+    }
+  }
+
+  void expectNoticeAbsent(String message, String action) {
+    for (final label in [message, action, '关闭提示']) {
+      expect(find.semantics.byLabel(label), findsNothing);
+    }
+  }
+
   testWidgets('storage read errors are visible and recoverable', (
     tester,
   ) async {
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
     const channel = MethodChannel('reelo.storage.widget-read-failure-test');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -536,15 +557,63 @@ void main() {
       UncontrolledProviderScope(container: container, child: const ReeloApp()),
     );
     await tester.pumpAndSettle();
-    expect(find.text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'), findsOneWidget);
+    const message = '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。';
+    expect(find.text(message), findsOneWidget);
+    expectNotice(message, '重试');
 
     allowRead = true;
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
 
-    expect(find.text('本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'), findsNothing);
+    expect(find.text(message), findsNothing);
+    expectNoticeAbsent(message, '重试');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'corrupt library notice respects root modal semantics and dismissal',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      addTearDown(semantics.dispose);
+      const channel = MethodChannel('reelo.storage.widget-corrupt-test');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'readState' ? '{broken' : null,
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            _demoCatalog,
+            libraryProvider.overrideWith(
+              () => LibraryController(store: LocalStateStore(channel: channel)),
+            ),
+          ],
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      const message = '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。';
+      expectNotice(message, '知道了');
+      final dialog = showDialog<void>(
+        context: tester.element(find.text(message)),
+        builder: (_) => const AlertDialog(content: Text('对话框')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.semantics.byLabel('对话框'), findsOne);
+      expectNoticeAbsent(message, '知道了');
+      Navigator.of(tester.element(find.text('对话框'))).pop();
+      await tester.pumpAndSettle();
+      await dialog;
+      expectNotice(message, '知道了');
+      await tester.tap(find.byTooltip('关闭提示'));
+      await tester.pumpAndSettle();
+      expectNoticeAbsent(message, '知道了');
+      expect(find.text(message), findsNothing);
+    },
+  );
 
   testWidgets('player restores progress after library hydration', (
     tester,

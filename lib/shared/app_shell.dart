@@ -92,7 +92,9 @@ class _AppShellState extends ConsumerState<AppShell> {
         }
         return true;
       },
-      child: widget.child,
+      // Keep the nested navigator's modal barriers inside its own semantics
+      // boundary so they cannot hide the shell notice painted before it.
+      child: Semantics(container: true, child: widget.child),
     );
     final isRoot = _destinations.any((item) => item.path == location);
     final showDock = isRoot && (television || !widget.detailVisible);
@@ -411,9 +413,8 @@ class _LibraryNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Semantics(
-      liveRegion: true,
       container: true,
-      label: message,
+      explicitChildNodes: true,
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -438,11 +439,15 @@ class _LibraryNotice extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    message,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(height: 1.4),
+                  child: Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      message,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(height: 1.4),
+                    ),
                   ),
                 ),
               ],
@@ -454,10 +459,17 @@ class _LibraryNotice extends StatelessWidget {
                   onPressed: onAction ?? onDismiss,
                   child: Text(action),
                 ),
-                IconButton(
-                  tooltip: '关闭提示',
-                  onPressed: onDismiss,
-                  icon: const Icon(Icons.close_rounded, size: 18),
+                Tooltip(
+                  message: '关闭提示',
+                  excludeFromSemantics: true,
+                  child: IconButton(
+                    onPressed: onDismiss,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      semanticLabel: '关闭提示',
+                    ),
+                  ),
                 ),
               ],
             );

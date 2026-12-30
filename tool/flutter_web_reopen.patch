@@ -1,0 +1,8 @@
+--- a/packages/flutter/lib/src/widgets/editable_text.dart
++++ b/packages/flutter/lib/src/widgets/editable_text.dart
+@@ -3955,5 +3955,4 @@
+       _lastKnownRemoteTextEditingValue = localValue;
+     } else {
+-      _textInputConnection!.updateConfig(_effectiveAutofillClient.textInputConfiguration);
+       _textInputConnection!.show();
+     }
