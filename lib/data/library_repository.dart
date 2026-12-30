@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models.dart';
 import 'library_transfer.dart';
 import 'local_state_store.dart';
+import 'local_state_store_platform.dart'
+    if (dart.library.js_interop) 'local_state_store_web.dart';
 
 class LibraryWritePending implements Exception {
   const LibraryWritePending();
@@ -19,7 +20,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       9007199254740991 ~/ Duration.microsecondsPerMillisecond;
 
   LibraryController({LocalStateStore? store})
-    : _store = store ?? (kIsWeb ? PreviewStateStore() : LocalStateStore());
+    : _store = store ?? createLocalStateStore();
 
   final LocalStateStore _store;
   Future<void>? _hydration;
