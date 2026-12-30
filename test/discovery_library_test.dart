@@ -110,6 +110,8 @@ class _ProgressSource extends DemoCatalogRepository {
 }
 
 class _PendingActionSource extends _ProgressSource {
+  _PendingActionSource({super.total = 88});
+
   final pending = Completer<Work?>();
 
   @override
@@ -817,10 +819,12 @@ void main() {
       final cover = tester.getRect(poster);
       source.pending.complete(source.work);
       await tester.pumpAndSettle();
-      expect(
-        tester.getRect(find.widgetWithText(FilledButton, '开始观看')),
-        previewPrimary,
+      final primary = find.ancestor(
+        of: find.text('开始观看'),
+        matching: find.bySubtype<FilledButton>(),
       );
+      expect(tester.getRect(primary), previewPrimary);
+      expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
       expect(
         tester.getRect(find.widgetWithText(TextButton, '收藏')),
         previewFavorite,
@@ -830,96 +834,116 @@ void main() {
     });
   }
 
-  for (final complete in [false, true]) {
-    for (final available in [false, true]) {
-      testWidgets(
-        'late detail preserves saved header at 320 / 2x, complete=$complete, available=$available',
-        (tester) async {
-          tester.platformDispatcher.textScaleFactorTestValue = 2;
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          final source = _PendingActionSource();
-          final container = create(source);
-          await container
-              .read(libraryProvider.notifier)
-              .saveProgress(
-                workId: 'progress',
-                episodeId: available ? 'progress-1' : 'removed-episode',
-                position: Duration(seconds: complete ? 100 : 25),
-                duration: const Duration(seconds: 100),
-              );
-          await showPage(tester, container, '/');
-          tester.view.physicalSize = const Size(320, 700);
-          await tester.pumpAndSettle();
-          container
-              .read(routerProvider)
-              .push('/detail/progress', extra: _sample('progress', count: 0));
-          await tester.pumpAndSettle();
-          final previewPrimary = find.byKey(
-            const ValueKey('detail-primary-preview'),
-          );
-          final primaryRect = tester.getRect(previewPrimary);
-          final favoriteRect = tester.getRect(
-            find.byKey(const ValueKey('detail-favorite-preview')),
-          );
-          final poster = find.descendant(
-            of: find.byType(DetailPage),
-            matching: find.byType(PosterArtwork),
-          );
-          final coverRect = tester.getRect(poster);
-          final scroll = tester.state<ScrollableState>(
-            find.byType(Scrollable).first,
-          );
-          final scrollOffset = scroll.position.pixels;
-          expect(find.text('已保存观看记录'), findsOneWidget);
-          if (!complete) {
-            expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
-          }
-          expect(
-            find.descendant(
+  for (final total in <int?>[88, null]) {
+    for (final complete in [false, true]) {
+      for (final available in [false, true]) {
+        testWidgets(
+          'late detail preserves saved header at 320 / 2x, total=$total, complete=$complete, available=$available',
+          (tester) async {
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            addTearDown(
+              tester.platformDispatcher.clearTextScaleFactorTestValue,
+            );
+            final source = _PendingActionSource(total: total);
+            final container = create(source);
+            await container
+                .read(libraryProvider.notifier)
+                .saveProgress(
+                  workId: 'progress',
+                  episodeId: available ? 'progress-1' : 'removed-episode',
+                  position: Duration(seconds: complete ? 100 : 25),
+                  duration: const Duration(seconds: 100),
+                );
+            await showPage(tester, container, '/');
+            tester.view.physicalSize = const Size(320, 700);
+            await tester.pumpAndSettle();
+            container
+                .read(routerProvider)
+                .push(
+                  '/detail/progress',
+                  extra: _sample('progress', count: 0, total: total),
+                );
+            await tester.pumpAndSettle();
+            final previewPrimary = find.byKey(
+              const ValueKey('detail-primary-preview'),
+            );
+            final primaryRect = tester.getRect(previewPrimary);
+            final favoriteRect = tester.getRect(
+              find.byKey(const ValueKey('detail-favorite-preview')),
+            );
+            final poster = find.descendant(
               of: find.byType(DetailPage),
-              matching: find.byType(FilledButton),
-            ),
-            findsNothing,
-          );
-          final router = container.read(routerProvider);
-          final detailLocation = router.routeInformationProvider.value.uri;
-          await tester.ensureVisible(previewPrimary);
-          await tester.pumpAndSettle();
-          await tester.tap(previewPrimary);
-          await tester.pumpAndSettle();
-          expect(router.routeInformationProvider.value.uri, detailLocation);
-          // Compare in the same scroll coordinate system as the first frame.
-          scroll.position.jumpTo(scrollOffset);
-          await tester.pumpAndSettle();
-          source.pending.complete(source.work);
-          await tester.pumpAndSettle();
-          final label = available
-              ? complete
-                    ? '重看第 1 集'
-                    : '续看第 1 集'
-              : '暂无可续播剧集';
-          final primary = find.widgetWithText(FilledButton, label);
-          expect(tester.getRect(primary), primaryRect);
-          expect(
-            tester.getRect(find.widgetWithText(TextButton, '收藏')),
-            favoriteRect,
-          );
-          expect(tester.getRect(poster), coverRect);
-          expect(
-            tester.widget<FilledButton>(primary).onPressed != null,
-            available,
-          );
-          if (!available) {
-            expect(find.text('原剧集已不可用，已保留观看记录。请刷新或重新选集。'), findsOneWidget);
-            expect(find.text('刷新选集'), findsOneWidget);
+              matching: find.byType(PosterArtwork),
+            );
+            final coverRect = tester.getRect(poster);
+            final scroll = tester.state<ScrollableState>(
+              find.byType(Scrollable).first,
+            );
+            final scrollOffset = scroll.position.pixels;
+            expect(find.text('已保存观看记录'), findsOneWidget);
             expect(find.textContaining('看到第'), findsNothing);
-          }
-          if (!complete) {
-            expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
-          }
-          expect(tester.takeException(), isNull);
-        },
-      );
+            if (!complete) {
+              expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
+            }
+            expect(
+              find.descendant(
+                of: find.byType(DetailPage),
+                matching: find.bySubtype<FilledButton>(),
+              ),
+              findsNothing,
+            );
+            final router = container.read(routerProvider);
+            final detailLocation = router.routeInformationProvider.value.uri;
+            await tester.ensureVisible(previewPrimary);
+            await tester.pumpAndSettle();
+            await tester.tap(previewPrimary);
+            await tester.pumpAndSettle();
+            expect(router.routeInformationProvider.value.uri, detailLocation);
+            // Compare in the same scroll coordinate system as the first frame.
+            scroll.position.jumpTo(scrollOffset);
+            await tester.pumpAndSettle();
+            source.pending.complete(source.work);
+            await tester.pumpAndSettle();
+            final label = available
+                ? complete
+                      ? '重看第 1 集'
+                      : '续看第 1 集'
+                : '暂无可续播剧集';
+            final primary = find.ancestor(
+              of: find.text(label),
+              matching: find.bySubtype<FilledButton>(),
+            );
+            expect(tester.getRect(primary), primaryRect);
+            expect(
+              tester.getRect(find.widgetWithText(TextButton, '收藏')),
+              favoriteRect,
+            );
+            expect(tester.getRect(poster), coverRect);
+            expect(
+              tester.widget<FilledButton>(primary).onPressed != null,
+              available,
+            );
+            if (!available) {
+              expect(find.text('原剧集已不可用，已保留观看记录。请刷新或重新选集。'), findsOneWidget);
+              expect(find.text('刷新选集'), findsOneWidget);
+              expect(find.textContaining('看到第'), findsNothing);
+            }
+            if (!complete) {
+              expect(find.text('已看到 25% · 00:25 / 01:40'), findsOneWidget);
+            }
+            if (total == null) {
+              expect(find.text('已保存观看记录'), findsOneWidget);
+              expect(find.textContaining('看到第'), findsNothing);
+            } else if (available) {
+              expect(
+                find.text('看到第 1 集 · ${complete ? '已看完' : '已保存进度'}'),
+                findsOneWidget,
+              );
+            }
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
     }
   }
 
@@ -936,7 +960,10 @@ void main() {
           duration: const Duration(seconds: 100),
         );
     await showPage(tester, container, '/detail/progress');
-    final primary = find.widgetWithText(FilledButton, '续看第 10000 集');
+    final primary = find.ancestor(
+      of: find.text('续看第 10000 集'),
+      matching: find.bySubtype<FilledButton>(),
+    );
     final favorite = find.widgetWithText(TextButton, '收藏');
     expect(
       tester.getCenter(primary).dy,

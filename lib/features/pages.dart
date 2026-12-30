@@ -2412,9 +2412,9 @@ class _DetailCover extends StatelessWidget {
         color: colors.primary,
         fontWeight: FontWeight.w700,
       );
-      // Preview episodes cannot verify availability. The local record can
-      // still reserve its header before the catalog response arrives.
-      final progressLabel = preview || savedEpisode == null
+      // Without a known total the local record cannot reserve an episode
+      // number. Keep its header stable and show the resolved number in play.
+      final progressLabel = preview || savedEpisode == null || total == null
           ? '已保存观看记录'
           : '看到第 ${savedEpisode.number} 集 · ${progress!.isComplete
                 ? '已看完'

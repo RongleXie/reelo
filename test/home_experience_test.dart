@@ -298,7 +298,10 @@ void main() {
     expect(play.hitTestable(), findsOneWidget);
     final playStyle = DefaultTextStyle.of(tester.element(play)).style;
     expect(playStyle.fontFamily, 'NotoSansSC');
-    expect(playStyle.fontSize, 15);
+    expect(
+      playStyle.fontSize,
+      Theme.of(tester.element(play)).textTheme.labelLarge?.fontSize,
+    );
 
     final hero = find.descendant(
       of: find.byType(DetailPage),
