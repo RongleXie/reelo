@@ -2464,18 +2464,40 @@ class _DetailCover extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: countHeight),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                  if (work.isRemote && total == null)
+                    // Keep both rows independent of the arriving public count.
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(work.sourceName, style: sourceStyle),
-                        Text(episodeLabel, style: countStyle),
+                        Text(
+                          work.sourceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: sourceStyle,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          episodeLabel,
+                          semanticsLabel: episodeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: countStyle,
+                        ),
                       ],
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: countHeight),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(work.sourceName, style: sourceStyle),
+                          Text(episodeLabel, style: countStyle),
+                        ],
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 12),
                   Text(
                     work.title,

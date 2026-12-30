@@ -787,51 +787,66 @@ void main() {
     );
   }
 
-  for (final (size, scale) in [
-    (const Size(320, 700), 1.0),
-    (const Size(390, 844), 1.0),
-    (const Size(320, 700), 2.0),
-  ]) {
-    testWidgets('late detail keeps action geometry at ${size.width} / $scale', (
-      tester,
-    ) async {
-      tester.platformDispatcher.textScaleFactorTestValue = scale;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final source = _PendingActionSource();
-      final container = create(source);
-      await showPage(tester, container, '/');
-      tester.view.physicalSize = size;
-      await tester.pumpAndSettle();
-      container
-          .read(routerProvider)
-          .push('/detail/progress', extra: source.work);
-      await tester.pumpAndSettle();
-      final previewPrimary = tester.getRect(
-        find.byKey(const ValueKey('detail-primary-preview')),
+  for (final total in <int?>[88, null]) {
+    for (final (size, scale) in [
+      (const Size(320, 700), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(320, 700), 2.0),
+    ]) {
+      testWidgets(
+        'late detail keeps action geometry at ${size.width} / $scale, total=$total',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final source = _PendingActionSource(total: total);
+          final container = create(source);
+          await showPage(tester, container, '/');
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          container
+              .read(routerProvider)
+              .push(
+                '/detail/progress',
+                extra: _sample('progress', count: 0, total: total),
+              );
+          await tester.pumpAndSettle();
+          expect(find.text(source.work.sourceName), findsOneWidget);
+          expect(find.text(total == null ? '查看选集' : '共 88 集'), findsOneWidget);
+          final previewPrimary = tester.getRect(
+            find.byKey(const ValueKey('detail-primary-preview')),
+          );
+          final previewFavorite = tester.getRect(
+            find.byKey(const ValueKey('detail-favorite-preview')),
+          );
+          final poster = find.descendant(
+            of: find.byType(DetailPage),
+            matching: find.byType(PosterArtwork),
+          );
+          final cover = tester.getRect(poster);
+          source.pending.complete(source.work);
+          await tester.pumpAndSettle();
+          expect(find.text(source.work.sourceName), findsOneWidget);
+          final count = find.text(total == null ? '已公开 2 集' : '公开 2 / 共 88 集');
+          expect(count, findsOneWidget);
+          if (total == null) {
+            expect(tester.widget<Text>(count).maxLines, 1);
+            expect(tester.widget<Text>(count).semanticsLabel, '已公开 2 集');
+          }
+          final primary = find.ancestor(
+            of: find.text('开始观看'),
+            matching: find.bySubtype<FilledButton>(),
+          );
+          expect(tester.getRect(primary), previewPrimary);
+          expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
+          expect(
+            tester.getRect(find.widgetWithText(TextButton, '收藏')),
+            previewFavorite,
+          );
+          expect(tester.getRect(poster), cover);
+          expect(tester.takeException(), isNull);
+        },
       );
-      final previewFavorite = tester.getRect(
-        find.byKey(const ValueKey('detail-favorite-preview')),
-      );
-      final poster = find.descendant(
-        of: find.byType(DetailPage),
-        matching: find.byType(PosterArtwork),
-      );
-      final cover = tester.getRect(poster);
-      source.pending.complete(source.work);
-      await tester.pumpAndSettle();
-      final primary = find.ancestor(
-        of: find.text('开始观看'),
-        matching: find.bySubtype<FilledButton>(),
-      );
-      expect(tester.getRect(primary), previewPrimary);
-      expect(tester.widget<FilledButton>(primary).onPressed, isNotNull);
-      expect(
-        tester.getRect(find.widgetWithText(TextButton, '收藏')),
-        previewFavorite,
-      );
-      expect(tester.getRect(poster), cover);
-      expect(tester.takeException(), isNull);
-    });
+    }
   }
 
   for (final total in <int?>[88, null]) {
