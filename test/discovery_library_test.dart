@@ -1070,7 +1070,11 @@ void main() {
           router.push('/detail/progress', extra: preview);
           await tester.pumpAndSettle();
           await tester.pump(const Duration(milliseconds: 1050));
-          expect(find.text(preview.title), findsOneWidget);
+          Finder headerTitle(String title) => find.byWidgetPredicate(
+            (widget) =>
+                widget is Text && widget.data == title && widget.maxLines == 3,
+          );
+          expect(headerTitle(preview.title), findsOneWidget);
           final scroll = tester.state<ScrollableState>(
             find
                 .descendant(
@@ -1117,7 +1121,7 @@ void main() {
           expect(primary, findsNothing);
           source.pending.complete(resolved);
           await tester.pump();
-          expect(find.text(resolved.title), findsOneWidget);
+          expect(headerTitle(resolved.title), findsOneWidget);
           final arrived = geometry(pending: false);
           await tester.pumpAndSettle();
           final settled = geometry(pending: false);
