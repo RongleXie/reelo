@@ -60,7 +60,9 @@ class _CachedCatalog extends DemoCatalogRepository
   @override
   Future<List<Work>> featured() async {
     loads++;
-    return cachedFeatured = await (pending?.future ?? Future.value(works));
+    final result = await (pending?.future ?? Future.value(works));
+    cachedFeatured = result;
+    return result;
   }
 
   @override
