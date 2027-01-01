@@ -32,6 +32,10 @@ class LibraryController extends Notifier<LibrarySnapshot> {
 
   bool get hasStorageConflict => _hydrationError is LocalStateConflict;
 
+  /// Whether retryHydration will start or join recovery while a retry drains
+  /// writes or awaits its read, including after the stored error is cleared.
+  bool get needsHydrationRecovery => _retry != null || _hydrationError != null;
+
   @override
   LibrarySnapshot build() {
     _hydration ??= _hydrate();

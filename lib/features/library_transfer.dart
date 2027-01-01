@@ -21,9 +21,12 @@ class _LibraryTransferTileState extends ConsumerState<LibraryTransferTile> {
 
   Future<void> _open() async {
     if (_opening) return;
+    final library = ref.read(libraryProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final recovering = library.needsHydrationRecovery;
     setState(() => _opening = true);
     try {
-      await ref.read(libraryProvider.notifier).retryHydration();
+      await library.retryHydration();
     } catch (_) {
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         ScaffoldMessenger.of(
@@ -32,12 +35,10 @@ class _LibraryTransferTileState extends ConsumerState<LibraryTransferTile> {
       }
       return;
     } finally {
+      if (recovering) container.invalidate(libraryHydrationProvider);
       if (mounted) setState(() => _opening = false);
     }
     if (!mounted) return;
-    if (ref.read(libraryHydrationProvider).hasError) {
-      ref.invalidate(libraryHydrationProvider);
-    }
     if (ModalRoute.of(context)?.isCurrent != true) return;
     await showDialog<void>(
       context: context,

@@ -20,12 +20,14 @@ class _MemoryStore extends LocalStateStore {
   bool fail = false;
   bool failRead = false;
   bool conflict = false;
+  int reads = 0;
   int writes = 0;
   Completer<void>? pendingRead;
   Completer<void>? pendingWrite;
 
   @override
   Future<Map<String, dynamic>?> read() async {
+    reads++;
     await pendingRead?.future;
     if (failRead) throw StateError('read failed');
     return data;
@@ -84,6 +86,21 @@ List<String> _captureClipboardWrites() {
     () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
   );
   return copies;
+}
+
+List<String> _captureClipboardMethods() {
+  final calls = <String>[];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method.startsWith('Clipboard.')) calls.add(call.method);
+    if (call.method == 'Clipboard.hasStrings') return {'value': false};
+    return null;
+  });
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+  return calls;
 }
 
 Future<void> _openTransferDialog(
@@ -155,6 +172,242 @@ void main() {
   final newer = _snapshot(2, 'newnewnew', _id);
   final code = LibraryTransfer.encode(newer);
   final transfer = LibraryTransfer.decode(code);
+
+  for (final dismissedCorruption in [false, true]) {
+    testWidgets('sync launcher preserves no-read hydration '
+        '(dismissed corruption: $dismissedCorruption)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _MemoryStore();
+      if (dismissedCorruption) store.data = {'schemaVersion': 999};
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(DemoCatalogRepository()),
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final clipboard = _captureClipboardMethods();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final hydration = container.read(libraryHydrationProvider);
+      expect(hydration.asData?.value, dismissedCorruption);
+      if (dismissedCorruption) {
+        await tester.tap(find.byTooltip('关闭提示'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      for (var attempt = 0; attempt < 2; attempt++) {
+        await tester.ensureVisible(find.byType(LibraryTransferTile));
+        expect(
+          container.read(libraryProvider.notifier).needsHydrationRecovery,
+          isFalse,
+        );
+        await tester.tap(find.text('手动同步片库'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(container.read(libraryHydrationProvider), same(hydration));
+        expect(find.byTooltip('关闭提示'), findsNothing);
+        expect(store.reads, 1);
+        expect(store.writes, 0);
+      }
+      await tester.tap(find.text('片库'));
+      await tester.pumpAndSettle();
+      expect(container.read(libraryHydrationProvider), same(hydration));
+      expect(find.byTooltip('关闭提示'), findsNothing);
+      expect(clipboard, everyElement('Clipboard.hasStrings'));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (dismissedCorruption, completion) in [
+    for (final dismissed in [false, true])
+      for (final completion in [
+        'failure',
+        'corrupt',
+        'late failure',
+        'late success',
+        'joined failure',
+        'joined success',
+      ])
+        (dismissed, completion),
+  ]) {
+    final name = 'sync launcher publishes $completion';
+    testWidgets('$name (dismissed corruption: $dismissedCorruption)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _MemoryStore();
+      if (dismissedCorruption) store.data = {'schemaVersion': 999};
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(DemoCatalogRepository()),
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final clipboard = _captureClipboardMethods();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cachedHydration = container.read(libraryHydrationProvider);
+      expect(cachedHydration.asData?.value, dismissedCorruption);
+      const corruptNotice = '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。';
+      if (dismissedCorruption) {
+        expect(find.text(corruptNotice), findsOneWidget);
+        await tester.tap(find.byTooltip('关闭提示'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      store.data = {
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+      };
+      store.conflict = true;
+      final appearance = find.widgetWithText(SwitchListTile, '浅色外观');
+      await tester.ensureVisible(appearance);
+      await tester.tap(appearance);
+      await tester.pumpAndSettle();
+      final controller = container.read(libraryProvider.notifier);
+      expect(controller.hasStorageConflict, isTrue);
+      expect(controller.needsHydrationRecovery, isTrue);
+      expect(container.read(libraryProvider).lightTheme, isFalse);
+      expect(container.read(libraryHydrationProvider), same(cachedHydration));
+      expect(find.text('重新读取'), findsOneWidget);
+      expect(store.writes, 1);
+      final writes = store.writes;
+      final late = completion.startsWith('late');
+      final joined = completion.startsWith('joined');
+      final fails = completion.endsWith('failure');
+      final corrupt = completion == 'corrupt';
+      store.failRead = fails;
+      if (corrupt) store.data = {'schemaVersion': 999};
+      final durable = jsonEncode(store.data);
+      if (late || joined) store.pendingRead = Completer<void>();
+      if (joined) {
+        await tester.tap(find.widgetWithText(TextButton, '重新读取'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(store.reads, 2);
+        expect(controller.hasStorageConflict, isFalse);
+        expect(controller.needsHydrationRecovery, isTrue);
+      }
+      await tester.ensureVisible(find.byType(LibraryTransferTile));
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      if (late || joined) {
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(store.reads, 2);
+        if (late) {
+          await tester.tap(find.text('片库'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(find.byType(LibraryTransferTile), findsNothing);
+        }
+        store.pendingRead!.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(store.reads, 2);
+      expect(
+        identical(container.read(libraryHydrationProvider), cachedHydration),
+        isFalse,
+      );
+      expect(controller.needsHydrationRecovery, fails);
+      expect(store.writes, writes);
+      expect(jsonEncode(store.data), durable);
+      expect(clipboard, everyElement('Clipboard.hasStrings'));
+      if (!fails && !late) {
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+      } else {
+        expect(find.byType(AlertDialog), findsNothing);
+      }
+      if (!late) {
+        await tester.tap(find.text('片库'));
+        await tester.pumpAndSettle();
+      }
+      const readFailure = '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。';
+      expect(find.text(readFailure), fails ? findsOneWidget : findsNothing);
+      expect(container.read(libraryHydrationProvider).hasError, fails);
+      expect(controller.hasStorageConflict, isFalse);
+      if (fails) {
+        final retry = find.widgetWithText(TextButton, '重试');
+        expect(retry, findsOneWidget);
+        expect(tester.widget<TextButton>(retry).onPressed, isNotNull);
+        expect(find.semantics.byLabel('重试'), findsOneWidget);
+        store.failRead = false;
+        store.conflict = false;
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+        expect(store.reads, 3);
+        expect(find.text(readFailure), findsNothing);
+      }
+      expect(container.read(libraryHydrationProvider).asData?.value, corrupt);
+      if (corrupt) {
+        expect(find.text(corruptNotice), findsOneWidget);
+        expect(find.semantics.byLabel(corruptNotice), findsOneWidget);
+        await tester.tap(find.text('知道了'));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        container.read(libraryProvider).favoriteWorkIds,
+        corrupt ? isEmpty : {'summer-letter'},
+      );
+      expect(store.writes, writes);
+      expect(jsonEncode(store.data), durable);
+      expect(clipboard, everyElement('Clipboard.hasStrings'));
+      store.conflict = false;
+      final recoveredReads = store.reads;
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(LibraryTransferTile));
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pumpAndSettle();
+      expect(store.reads, recoveredReads);
+      await tester.enterText(find.byType(TextField), code);
+      await tester.pump();
+      await tester.tap(find.text('预览合并'));
+      await tester.pumpAndSettle();
+      expect(find.text('确认合并'), findsOneWidget);
+      final merge = find.widgetWithText(FilledButton, '合并片库');
+      expect(tester.widget<FilledButton>(merge).onPressed, isNotNull);
+      expect(store.writes, writes);
+      await tester.tap(merge);
+      await tester.pumpAndSettle();
+      expect(store.writes, writes + 1);
+      expect(container.read(libraryProvider).favoriteWorkIds, {
+        if (!corrupt) 'summer-letter',
+        _id,
+      });
+      expect(
+        store.data?['favoriteWorkIds'],
+        unorderedEquals([if (!corrupt) 'summer-letter', _id]),
+      );
+      expect(clipboard, everyElement('Clipboard.hasStrings'));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final (dismissCorruptNotice, completion) in [
     for (final dismissed in [false, true])
