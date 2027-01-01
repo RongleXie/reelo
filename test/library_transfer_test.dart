@@ -156,19 +156,26 @@ void main() {
   final code = LibraryTransfer.encode(newer);
   final transfer = LibraryTransfer.decode(code);
 
-  for (final completion in [
-    'failure before close',
-    'failure after close',
-    'success after close',
+  for (final (dismissCorruptNotice, completion) in [
+    for (final dismissed in [false, true])
+      for (final completion in [
+        'failure before close',
+        'failure after close',
+        'success after close',
+      ])
+        (dismissed, completion),
   ]) {
-    testWidgets('sync reread synchronizes shell on $completion', (
-      tester,
-    ) async {
+    final initialState = dismissCorruptNotice
+        ? ' after dismissed corruption'
+        : '';
+    final name = 'sync reread synchronizes shell on $completion';
+    testWidgets('$name$initialState', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final store = _MemoryStore();
+      if (dismissCorruptNotice) store.data = {'schemaVersion': 999};
       final container = ProviderContainer(
         overrides: [
           catalogRepositoryProvider.overrideWithValue(DemoCatalogRepository()),
@@ -197,7 +204,17 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(await container.read(libraryHydrationProvider.future), isFalse);
+      expect(
+        await container.read(libraryHydrationProvider.future),
+        dismissCorruptNotice,
+      );
+      if (dismissCorruptNotice) {
+        const corrupt = '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。';
+        expect(find.text(corrupt), findsOneWidget);
+        await tester.tap(find.byTooltip('关闭提示'));
+        await tester.pumpAndSettle();
+        expect(find.text(corrupt), findsNothing);
+      }
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(LibraryTransferTile));

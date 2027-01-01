@@ -43,7 +43,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       item.path: FocusNode(debugLabel: item.label),
   };
   Color _coverLight = reeloAccent;
-  bool _libraryNoticeDismissed = false;
+  AsyncValue<bool>? _dismissedLibraryHydration;
   bool _conflictNoticeDismissed = false;
 
   @override
@@ -378,42 +378,36 @@ class _AppShellState extends ConsumerState<AppShell> {
         message: '其他标签页已更新片库。请重新读取后重做操作；完整恢复需要重新确认。',
         action: '重新读取',
         onAction: _retryLibraryHydration,
-        onDismiss: _dismissLibraryNotice,
+        onDismiss: () => setState(() => _conflictNoticeDismissed = true),
       );
     }
     _conflictNoticeDismissed = false;
-    if (_libraryNoticeDismissed) return null;
+    if (identical(hydration, _dismissedLibraryHydration)) return null;
     if (hydration.hasError) {
       return _LibraryNotice(
         message: '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。',
         action: '重试',
         onAction: _retryLibraryHydration,
-        onDismiss: _dismissLibraryNotice,
+        onDismiss: () => _dismissLibraryNotice(hydration),
       );
     }
     if (hydration.asData?.value == true) {
       return _LibraryNotice(
         message: '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。',
         action: '知道了',
-        onDismiss: _dismissLibraryNotice,
+        onDismiss: () => _dismissLibraryNotice(hydration),
       );
     }
     return null;
   }
 
-  void _dismissLibraryNotice() {
-    setState(() {
-      if (ref.read(libraryProvider.notifier).hasStorageConflict) {
-        _conflictNoticeDismissed = true;
-      } else {
-        _libraryNoticeDismissed = true;
-      }
-    });
+  void _dismissLibraryNotice(AsyncValue<bool> hydration) {
+    setState(() => _dismissedLibraryHydration = hydration);
   }
 
   Future<void> _retryLibraryHydration() async {
     setState(() {
-      _libraryNoticeDismissed = false;
+      _dismissedLibraryHydration = null;
       _conflictNoticeDismissed = false;
     });
     try {

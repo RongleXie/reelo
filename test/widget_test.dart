@@ -16,6 +16,7 @@ import 'package:reelo/data/local_state_store.dart';
 import 'package:reelo/domain/models.dart';
 import 'package:reelo/features/pages.dart';
 import 'package:reelo/playback/player_backend.dart';
+import 'package:reelo/shared/app_shell.dart';
 
 final _demoCatalog = catalogRepositoryProvider.overrideWithValue(
   DemoCatalogRepository(),
@@ -763,6 +764,100 @@ void main() {
       expect(find.text(message), findsNothing);
     },
   );
+
+  for (final readError in [false, true]) {
+    testWidgets(
+      'notice dismissal follows hydration identity (error: $readError)',
+      (tester) async {
+        final error = StateError('repeated read failure');
+        var reads = 0;
+        final container = ProviderContainer(
+          overrides: [
+            _demoCatalog,
+            libraryHydrationProvider.overrideWith((ref) async {
+              reads++;
+              if (readError) throw error;
+              return true;
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const ReeloApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final message = readError
+            ? '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。'
+            : '本地观看数据损坏，已使用空记录继续。收藏和观看进度需要重新建立。';
+        final action = readError ? '重试' : '知道了';
+        expectNotice(message, action);
+        final originalHydration = container.read(libraryHydrationProvider);
+        if (readError) {
+          expect(originalHydration.error, same(error));
+        } else {
+          expect(originalHydration.asData?.value, isTrue);
+        }
+        await tester.tap(find.byTooltip('关闭提示'));
+        await tester.pumpAndSettle();
+        tester.element(find.byType(AppShell)).markNeedsBuild();
+        await tester.pumpAndSettle();
+        expectNoticeAbsent(message, action);
+        await tester.tap(find.text('片库'));
+        await tester.pumpAndSettle();
+        expect(find.text('观看历史'), findsOneWidget);
+        expectNoticeAbsent(message, action);
+        await tester.tap(find.text('我的'));
+        await tester.pumpAndSettle();
+        expectNoticeAbsent(message, action);
+        expect(
+          container.read(libraryHydrationProvider),
+          same(originalHydration),
+        );
+        expect(reads, 1);
+
+        container.invalidate(libraryHydrationProvider);
+        await tester.pumpAndSettle();
+        expect(reads, 2);
+        final nextHydration = container.read(libraryHydrationProvider);
+        expect(identical(nextHydration, originalHydration), isFalse);
+        if (readError) {
+          expect(nextHydration.error, same(error));
+        } else {
+          expect(nextHydration.asData?.value, isTrue);
+        }
+        expectNotice(message, action);
+
+        // A callback from the rendered result must not dismiss an unseen result.
+        final close = tester
+            .widget<IconButton>(
+              find.descendant(
+                of: find.byTooltip('关闭提示'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed!;
+        container.invalidate(libraryHydrationProvider);
+        final nextRead = container.read(libraryHydrationProvider.future);
+        if (readError) {
+          await expectLater(nextRead, throwsA(same(error)));
+        } else {
+          expect(await nextRead, isTrue);
+        }
+        expect(
+          identical(container.read(libraryHydrationProvider), nextHydration),
+          isFalse,
+        );
+        close();
+        await tester.pumpAndSettle();
+        expect(reads, 3);
+        expectNotice(message, action);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('player restores progress after library hydration', (
     tester,
