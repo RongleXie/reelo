@@ -211,6 +211,8 @@ void main() {
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           final works = await DemoCatalogRepository().featured();
           final first = works.first;
+          final continuationWork = works.last;
+          final continuationEpisode = continuationWork.episodes[1];
           final savedFeature = Work(
             id: first.id,
             title: first.title,
@@ -260,8 +262,8 @@ void main() {
           await container
               .read(libraryProvider.notifier)
               .saveProgress(
-                workId: works.last.id,
-                episodeId: works.last.episodes[1].id,
+                workId: continuationWork.id,
+                episodeId: continuationEpisode.id,
                 position: const Duration(seconds: 21),
                 duration: const Duration(seconds: 45),
               );
@@ -290,10 +292,12 @@ void main() {
             tester.platformDispatcher.textScaleFactorTestValue = scale;
             await tester.pumpAndSettle();
           }
-          final continuation = find.text('继续第 2 集');
-          final card = find
-              .ancestor(of: continuation, matching: find.byType(InkWell))
-              .first;
+          final continuation = find.text('继续第 ${continuationEpisode.number} 集');
+          final card = find.ancestor(
+            of: continuation,
+            matching: find.widgetWithText(InkWell, continuationWork.title),
+          );
+          expect(card, findsOneWidget);
           if (size.width == 320 && scale == 1) {
             expect(
               tester.getRect(card).bottom,
@@ -373,6 +377,7 @@ void main() {
           expect(detail.poster?.work, same(lastWork));
           container.read(routerProvider).pop();
           await tester.pumpAndSettle();
+          expect(card, findsOneWidget);
           await tester.ensureVisible(card);
           await tester.pumpAndSettle();
           expect(
@@ -380,16 +385,20 @@ void main() {
             lessThan(tester.getRect(dock).top),
           );
           expect(card.hitTestable(), findsOneWidget);
+          final continuationArtwork = tester.widget<PosterArtwork>(
+            find.descendant(of: card, matching: find.byType(PosterArtwork)),
+          );
+          expect(continuationArtwork.work, same(continuationWork));
           await tester.tap(card);
           await tester.pumpAndSettle();
           expect(
             container.read(routerProvider).state.uri.path,
-            '/play/${works.last.id}/${works.last.episodes[1].id}',
+            '/play/${continuationWork.id}/${continuationEpisode.id}',
           );
           final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
-          expect(player.workId, works.last.id);
-          expect(player.episodeId, works.last.episodes[1].id);
-          expect(player.preview, same(works.last));
+          expect(player.workId, continuationWork.id);
+          expect(player.episodeId, continuationEpisode.id);
+          expect(player.preview, same(continuationWork));
           expect(tester.takeException(), isNull);
         },
       );
