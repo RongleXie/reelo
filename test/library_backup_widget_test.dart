@@ -70,9 +70,25 @@ String _backupCode() => LibraryBackup.encode(
 );
 
 Future<void> _confirmRestore(WidgetTester tester) async {
-  await tester.tap(find.text('恢复备份'));
+  await tester.pump();
+  expect(find.textContaining('已解析 1 部收藏'), findsOneWidget);
+  final restore = find.widgetWithText(FilledButton, '恢复备份');
+  expect(restore, findsOneWidget);
+  expect(tester.widget<FilledButton>(restore).onPressed, isNotNull);
+  await tester.tap(restore);
   await _pumpDialogTransition(tester);
-  await tester.tap(find.text('恢复'));
+  final confirmation = find.ancestor(
+    of: find.text('覆盖本机片库？'),
+    matching: find.byType(AlertDialog),
+  );
+  expect(confirmation, findsOneWidget);
+  final confirm = find.descendant(
+    of: confirmation,
+    matching: find.widgetWithText(FilledButton, '恢复'),
+  );
+  expect(confirm, findsOneWidget);
+  expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+  await tester.tap(confirm);
   await _pumpDialogTransition(tester);
 }
 
