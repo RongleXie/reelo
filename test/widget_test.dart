@@ -526,7 +526,7 @@ void main() {
     }
   }
 
-  testWidgets('storage conflicts offer reread again after dismissal', (
+  testWidgets('detail conflict uses reread and retries from a UI action', (
     tester,
   ) async {
     final store = _ConflictingStateStore();
@@ -541,35 +541,73 @@ void main() {
       UncontrolledProviderScope(container: container, child: const ReeloApp()),
     );
     await tester.pumpAndSettle();
-    final controller = container.read(libraryProvider.notifier);
-    await expectLater(
-      controller.toggleFavorite('night-train'),
-      throwsA(isA<LocalStateConflict>()),
-    );
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已收藏'));
     await tester.pumpAndSettle();
     const message = '其他标签页已更新片库。请重新读取后重做操作；完整恢复需要重新确认。';
     expectNotice(message, '重新读取');
+    expect(find.textContaining('本地数据保存失败'), findsNothing);
+    expect(container.read(libraryProvider).isFavorite('summer-letter'), isTrue);
     await tester.tap(find.byTooltip('关闭提示'));
     await tester.pumpAndSettle();
     expectNoticeAbsent(message, '重新读取');
 
-    await expectLater(
-      controller.toggleFavorite('night-train'),
-      throwsA(isA<LocalStateConflict>()),
-    );
+    await tester.tap(find.text('已收藏'));
     await tester.pumpAndSettle();
     expectNotice(message, '重新读取');
+    expect(find.textContaining('本地数据保存失败'), findsNothing);
     expect(store.writes, 1);
     await tester.tap(find.text('重新读取'));
     await tester.pumpAndSettle();
     expectNoticeAbsent(message, '重新读取');
     expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
     expect(store.writes, 1);
-    await controller.toggleFavorite('night-train');
+    await tester.tap(find.text('收藏'));
+    await tester.pumpAndSettle();
     expect(container.read(libraryProvider).favoriteWorkIds, {
       'rain-echo',
-      'night-train',
+      'summer-letter',
     });
+    expect(store.writes, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('appearance conflict uses reread before an explicit UI retry', (
+    tester,
+  ) async {
+    final store = _ConflictingStateStore();
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    final appearance = find.widgetWithText(SwitchListTile, '浅色外观');
+    await tester.ensureVisible(appearance);
+    await tester.tap(appearance);
+    await tester.pumpAndSettle();
+    expect(find.text('重新读取'), findsOneWidget);
+    expect(find.textContaining('本地数据保存失败'), findsNothing);
+    expect(container.read(libraryProvider).lightTheme, isFalse);
+    expect(store.writes, 1);
+    await tester.tap(find.text('重新读取'));
+    await tester.pumpAndSettle();
+    expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
+    expect(store.writes, 1);
+    await tester.ensureVisible(appearance);
+    await tester.tap(appearance);
+    await tester.pumpAndSettle();
+    expect(container.read(libraryProvider).lightTheme, isTrue);
+    expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
+    expect(store.writes, 2);
     expect(tester.takeException(), isNull);
   });
 

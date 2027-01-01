@@ -12,6 +12,8 @@ import 'package:reelo/core/cancellation_token.dart';
 import 'package:reelo/core/providers.dart';
 import 'package:reelo/core/router.dart';
 import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/data/library_repository.dart';
+import 'package:reelo/data/local_state_store.dart';
 import 'package:reelo/domain/models.dart';
 import 'package:reelo/playback/player_backend.dart';
 
@@ -478,7 +480,11 @@ void main() {
   late ProviderContainer container;
   late _Sessions backend;
 
-  void setupPlayer({CatalogRepository? catalog, PlayerBackend? player}) {
+  void setupPlayer({
+    CatalogRepository? catalog,
+    PlayerBackend? player,
+    LocalStateStore? store,
+  }) {
     const storage = MethodChannel('reelo.storage');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -494,6 +500,8 @@ void main() {
           catalog ?? DemoCatalogRepository(),
         ),
         playerBackendProvider.overrideWithValue(player ?? backend),
+        if (store != null)
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
       ],
     );
     addTearDown(container.dispose);
@@ -2219,6 +2227,90 @@ void main() {
     expect(session.position, Duration.zero);
   });
 
+  for (final conflict in [true, false]) {
+    for (final setting in [false, true]) {
+      testWidgets('player ${setting ? 'speed' : 'favorite'} UI handles '
+          '${conflict ? 'conflict' : 'write failure'} and explicit retry', (
+        tester,
+      ) async {
+        final store = _PlayerWriteFailureStore();
+        setupPlayer(store: store);
+        await open(tester);
+        store.failure = conflict
+            ? const LocalStateConflict()
+            : StateError('Storage unavailable');
+        if (setting) {
+          await tester.tap(find.byTooltip('播放设置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('1.5×'));
+          await tester.pumpAndSettle();
+        } else {
+          await tester.tap(find.byTooltip('收藏'));
+          await tester.pumpAndSettle();
+        }
+        expect(store.rejected, greaterThan(0));
+        expect(container.read(libraryProvider).playbackSpeed, 1);
+        expect(
+          container.read(libraryProvider).isFavorite('summer-letter'),
+          isFalse,
+        );
+        if (conflict) {
+          expect(find.textContaining('本地数据保存失败'), findsNothing);
+          expect(find.text('播放设置未能保存'), findsNothing);
+        } else {
+          expect(
+            find.textContaining(setting ? '播放设置未能保存' : '本地数据保存失败'),
+            findsOneWidget,
+          );
+        }
+        if (setting) {
+          // Native speed must roll back alongside the persisted preference.
+          final session = backend.opened.single;
+          await session.seek(Duration.zero);
+          await tester.pump(const Duration(seconds: 2));
+          expect(session.position.inMilliseconds, 2000);
+          await tester.tap(find.byTooltip('关闭'));
+          await tester.pumpAndSettle();
+        }
+        if (conflict) {
+          expect(find.text('重新读取'), findsOneWidget);
+          await tester.tap(find.text('重新读取'));
+          await tester.pumpAndSettle();
+          expect(find.text('重新读取'), findsNothing);
+        } else {
+          store.failure = null;
+        }
+        // Recovery alone has not replayed either user action.
+        expect(container.read(libraryProvider).playbackSpeed, 1);
+        expect(
+          container.read(libraryProvider).isFavorite('summer-letter'),
+          isFalse,
+        );
+        if (setting) {
+          await tester.tap(find.byTooltip('播放设置'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('1.5×'));
+          await tester.pumpAndSettle();
+          expect(container.read(libraryProvider).playbackSpeed, 1.5);
+          final session = backend.opened.single;
+          await session.seek(Duration.zero);
+          await tester.pump(const Duration(seconds: 2));
+          expect(session.position.inMilliseconds, 3000);
+          await tester.tap(find.byTooltip('关闭'));
+          await tester.pumpAndSettle();
+        } else {
+          await tester.tap(find.byTooltip('收藏'));
+          await tester.pumpAndSettle();
+          expect(
+            container.read(libraryProvider).isFavorite('summer-letter'),
+            isTrue,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   testWidgets('a failed speed write cannot undo the next saved speed', (
     tester,
   ) async {
@@ -2851,4 +2943,25 @@ void main() {
       await session.dispose();
     },
   );
+}
+
+class _PlayerWriteFailureStore extends PreviewStateStore {
+  Object? failure;
+  int rejected = 0;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    failure = null;
+    return super.read();
+  }
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async {
+    final error = failure;
+    if (error != null) {
+      rejected++;
+      throw error;
+    }
+    return super.write(value);
+  }
 }

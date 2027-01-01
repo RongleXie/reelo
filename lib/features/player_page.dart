@@ -658,11 +658,11 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
         _saveFailed = false;
         _lastSavedPosition = event.position;
       }
-    } catch (_) {
+    } catch (error) {
       if (_current(attempt) && revision == _saveRevision) {
         _saveFailed = true;
         _checkpoint ??= event;
-        if (mounted) _showStorageFailure(context);
+        if (mounted) _showStorageFailure(context, error);
       }
     }
   }
@@ -1714,8 +1714,8 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   Future<void> _toggleFavorite(String id) async {
     try {
       await ref.read(libraryProvider.notifier).toggleFavorite(id);
-    } catch (_) {
-      if (mounted) _showStorageFailure(context);
+    } catch (error) {
+      if (mounted) _showStorageFailure(context, error);
     }
   }
 
@@ -1751,9 +1751,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       await ref
           .read(libraryProvider.notifier)
           .setPlaybackPreferences(playbackSpeed: speed, autoPlay: autoPlay);
-    } catch (_) {
+    } catch (error) {
       if (!mounted || session != _session) return;
-      _notify('播放设置未能保存');
+      _showStorageFailure(
+        context,
+        error,
+        message: '播放设置未能保存',
+        replaceCurrent: true,
+      );
       if (speed != null) {
         try {
           await session.setSpeed(previous);
@@ -1898,9 +1903,9 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
     if (!awaitingFrame && persist != null) {
       try {
         await persist(session.currentEvent);
-      } catch (_) {
+      } catch (error) {
         if (mounted && !lookup.isCancelled && session == _session) {
-          _showStorageFailure(context);
+          _showStorageFailure(context, error);
         }
         return;
       }

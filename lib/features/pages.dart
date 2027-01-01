@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import '../core/motion.dart';
 import '../data/catalog_repository.dart';
 import '../data/library_repository.dart';
+import '../data/local_state_store.dart';
 import '../domain/models.dart';
 import '../playback/player_backend.dart';
 import '../shared/app_shell.dart';
@@ -526,8 +527,8 @@ Future<void> _saveLibraryChange(
 ) async {
   try {
     await operation;
-  } catch (_) {
-    if (context.mounted) _showStorageFailure(context);
+  } catch (error) {
+    if (context.mounted) _showStorageFailure(context, error);
   }
 }
 
@@ -724,8 +725,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         await library.removeEntries(ids, history: history);
       }
       if (mounted) _selectTab(_selected);
-    } catch (_) {
-      if (mounted) _showStorageFailure(context);
+    } catch (error) {
+      if (mounted) _showStorageFailure(context, error);
     }
   }
 
@@ -759,8 +760,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
-    } catch (_) {
-      if (mounted) _showStorageFailure(context);
+    } catch (error) {
+      if (mounted) _showStorageFailure(context, error);
     } finally {
       if (mounted) setState(() => _checkingUpdates = false);
     }
@@ -1718,8 +1719,10 @@ class ProfilePage extends ConsumerWidget {
                             const SnackBar(content: Text('观看数据已清除')),
                           );
                         }
-                      } catch (_) {
-                        if (context.mounted) _showStorageFailure(context);
+                      } catch (error) {
+                        if (context.mounted) {
+                          _showStorageFailure(context, error);
+                        }
                       }
                     },
                   ),
@@ -1960,8 +1963,10 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     }
     try {
       await library.markFollowedSeen(work.id, work.episodes.length);
-    } catch (_) {
-      if (mounted && identical(request, _work)) _showStorageFailure(context);
+    } catch (error) {
+      if (mounted && identical(request, _work)) {
+        _showStorageFailure(context, error);
+      }
     }
   }
 
@@ -2695,8 +2700,8 @@ class _DetailActions extends ConsumerWidget {
       onPressed: () async {
         try {
           await ref.read(libraryProvider.notifier).toggleFavorite(work.id);
-        } catch (_) {
-          if (context.mounted) _showStorageFailure(context);
+        } catch (error) {
+          if (context.mounted) _showStorageFailure(context, error);
         }
       },
       style: TextButton.styleFrom(
@@ -2735,8 +2740,8 @@ class _DetailActions extends ConsumerWidget {
                 work.id,
                 availableEpisodeCount: work.episodes.length,
               );
-        } catch (_) {
-          if (context.mounted) _showStorageFailure(context);
+        } catch (error) {
+          if (context.mounted) _showStorageFailure(context, error);
         }
       },
       style: IconButton.styleFrom(
@@ -3801,10 +3806,16 @@ class _CatalogLoadFailure extends StatelessWidget {
   );
 }
 
-void _showStorageFailure(BuildContext context) {
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(const SnackBar(content: Text('本地数据保存失败，请检查设备存储后重试。')));
+void _showStorageFailure(
+  BuildContext context,
+  Object error, {
+  String message = '本地数据保存失败，请检查设备存储后重试。',
+  bool replaceCurrent = false,
+}) {
+  if (error is LocalStateConflict) return;
+  final messenger = ScaffoldMessenger.of(context);
+  if (replaceCurrent) messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(SnackBar(content: Text(message)));
 }
 
 class ReeloEmptyState extends StatelessWidget {
