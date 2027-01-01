@@ -17,6 +17,7 @@ class _MemoryStore extends LocalStateStore {
   Map<String, dynamic>? data;
   bool fail = false;
   bool failRead = false;
+  bool conflict = false;
   int writes = 0;
   Completer<void>? pendingRead;
   Completer<void>? pendingWrite;
@@ -32,6 +33,7 @@ class _MemoryStore extends LocalStateStore {
   Future<void> write(Map<String, dynamic> value) async {
     writes++;
     await pendingWrite?.future;
+    if (conflict) throw const LocalStateConflict();
     if (fail) throw StateError('storage unavailable');
     data = value;
   }
@@ -151,6 +153,245 @@ void main() {
   final newer = _snapshot(2, 'newnewnew', _id);
   final code = LibraryTransfer.encode(newer);
   final transfer = LibraryTransfer.decode(code);
+
+  testWidgets(
+    'late clipboard completion cannot announce sync success in a newer dialog',
+    (tester) async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      await container
+          .read(libraryProvider.notifier)
+          .toggleFavorite('summer-letter');
+      final completion = Completer<void>();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') await completion.future;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _openTransferDialog(tester, container);
+      await tester.tap(find.text('复制本机同步码'));
+      await tester.pump();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pumpAndSettle();
+      completion.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('同步码已复制，请发送到自己的另一台设备'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'closed conflicting merge keeps a newer dialog and durable snapshot',
+    (tester) async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      await _openTransferDialog(tester, container);
+      await tester.enterText(find.byType(TextField), code);
+      await tester.tap(find.text('预览合并'));
+      await tester.pumpAndSettle();
+      store.pendingWrite = Completer<void>();
+      store.conflict = true;
+      store.data = {
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+      };
+      await tester.tap(find.text('合并片库'));
+      await tester.pump();
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(LibraryTransferTile));
+      showDialog<void>(
+        context: context,
+        builder: (_) => const AlertDialog(title: Text('新窗口')),
+      );
+      await tester.pumpAndSettle();
+      store.pendingWrite!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('新窗口'), findsOneWidget);
+      expect(find.textContaining('保存失败'), findsNothing);
+      expect(store.data?['favoriteWorkIds'], ['summer-letter']);
+      expect(store.writes, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'merge conflicts reread without replay and recompute preview twice',
+    (tester) async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      await _openTransferDialog(tester, container);
+      await tester.enterText(find.byType(TextField), code);
+      await tester.tap(find.text('预览合并'));
+      await tester.pumpAndSettle();
+      for (var attempt = 0; attempt < 2; attempt++) {
+        store.conflict = true;
+        store.data = {
+          'schemaVersion': 1,
+          'favoriteWorkIds': ['summer-letter', _id],
+          'searchHistory': ['本地'],
+        };
+        await tester.tap(find.text('合并片库'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('其他标签页已更新片库'), findsOneWidget);
+        expect(find.textContaining('保存失败'), findsNothing);
+        expect(store.data?['favoriteWorkIds'], ['summer-letter', _id]);
+        expect(
+          tester
+              .widget<FilledButton>(find.widgetWithText(FilledButton, '合并片库'))
+              .onPressed,
+          isNull,
+        );
+        final writes = store.writes;
+        store.failRead = true;
+        await tester.tap(find.text('重新读取'));
+        await tester.pumpAndSettle();
+        expect(find.text('片库读取失败，请重新读取后重试'), findsOneWidget);
+        store.failRead = false;
+        await tester.tap(find.text('重新读取'));
+        await tester.pumpAndSettle();
+        expect(store.writes, writes);
+        expect(find.text('确认合并'), findsOneWidget);
+        expect(find.textContaining('新增 0 部收藏'), findsOneWidget);
+        expect(container.read(libraryProvider).favoriteWorkIds, {
+          'summer-letter',
+          _id,
+        });
+      }
+      store.conflict = false;
+      await tester.tap(find.text('合并片库'));
+      await tester.pumpAndSettle();
+      expect(container.read(libraryProvider).favoriteWorkIds, {
+        'summer-letter',
+        _id,
+      });
+      expect(container.read(libraryProvider).searchHistory, ['本地']);
+    },
+  );
+
+  testWidgets(
+    'sync copy waiting for conflict offers reread and explicit export',
+    (tester) async {
+      final store = _MemoryStore();
+      final container = _container(store);
+      addTearDown(container.dispose);
+      final library = container.read(libraryProvider.notifier);
+      await library.toggleFavorite('summer-letter');
+      final copies = _captureClipboardWrites();
+      await _openTransferDialog(tester, container);
+      await tester.enterText(find.byType(TextField), code);
+      store.pendingWrite = Completer<void>();
+      store.conflict = true;
+      final write = expectLater(
+        library.toggleFavorite(_id),
+        throwsA(isA<LocalStateConflict>()),
+      );
+      await tester.pump();
+      await tester.tap(find.text('复制本机同步码'));
+      await tester.pump();
+      store.pendingWrite!.complete();
+      await tester.pumpAndSettle();
+      await write;
+      expect(copies, isEmpty);
+      expect(find.textContaining('其他标签页已更新片库'), findsOneWidget);
+      expect(find.textContaining('剪贴板权限'), findsNothing);
+      final writes = store.writes;
+      store.data = {
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['rain-echo'],
+      };
+      store.failRead = true;
+      await tester.tap(find.text('重新读取'));
+      await tester.pumpAndSettle();
+      expect(find.text('片库读取失败，请重新读取后重试'), findsOneWidget);
+      store.failRead = false;
+      await tester.tap(find.text('重新读取'));
+      await tester.pumpAndSettle();
+      expect(copies, isEmpty);
+      expect(store.writes, writes);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        code,
+      );
+      await tester.tap(find.text('复制本机同步码'));
+      await tester.pumpAndSettle();
+      expect(LibraryTransfer.decode(copies.single).favorites, {'rain-echo'});
+    },
+  );
+
+  testWidgets('closing sync during reread preserves a newer dialog', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await _openTransferDialog(tester, container);
+    await tester.enterText(find.byType(TextField), code);
+    await tester.tap(find.text('预览合并'));
+    await tester.pumpAndSettle();
+    store.conflict = true;
+    await tester.tap(find.text('合并片库'));
+    await tester.pumpAndSettle();
+    store.pendingRead = Completer<void>();
+    await tester.tap(find.text('重新读取'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '合并片库'))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(LibraryTransferTile));
+    showDialog<void>(
+      context: context,
+      builder: (_) => const AlertDialog(title: Text('新窗口')),
+    );
+    await tester.pumpAndSettle();
+    store.pendingRead!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('新窗口'), findsOneWidget);
+    expect(find.textContaining('已重新读取'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sync clipboard failure retains clipboard feedback', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final container = _container(store);
+    addTearDown(container.dispose);
+    await container
+        .read(libraryProvider.notifier)
+        .toggleFavorite('summer-letter');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _openTransferDialog(tester, container);
+    await tester.tap(find.text('复制本机同步码'));
+    await tester.pumpAndSettle();
+    expect(find.text('复制失败，请检查剪贴板权限'), findsOneWidget);
+    expect(find.text('重新读取'), findsNothing);
+  });
 
   test(
     'both directions merge favorites, use newer progress and keep local preferences',

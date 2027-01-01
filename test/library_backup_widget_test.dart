@@ -14,12 +14,24 @@ import 'package:reelo/features/library_backup.dart';
 class _BackupStore extends LocalStateStore {
   Map<String, dynamic>? data;
   bool failWrites = false;
+  bool conflict = false;
+  bool failRead = false;
+  int writes = 0;
+  Completer<void>? pendingRead;
+  Completer<void>? pendingWrite;
 
   @override
-  Future<Map<String, dynamic>?> read() async => data;
+  Future<Map<String, dynamic>?> read() async {
+    await pendingRead?.future;
+    if (failRead) throw StateError('read failed');
+    return data;
+  }
 
   @override
   Future<void> write(Map<String, dynamic> value) async {
+    writes++;
+    await pendingWrite?.future;
+    if (conflict) throw const LocalStateConflict();
     if (failWrites) throw StateError('storage unavailable');
     data = Map<String, dynamic>.from(value);
   }
@@ -65,6 +77,293 @@ Future<void> _confirmRestore(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'backup stalled copy retains pending feedback and explicit retry',
+    (tester) async {
+      final store = _BackupStore();
+      final container = ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final library = container.read(libraryProvider.notifier);
+      await library.ensureReady();
+      await _openBackupDialog(tester, container);
+      var copies = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copies++;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      store.pendingWrite = Completer<void>();
+      final write = library.toggleFavorite('summer-letter');
+      await tester.tap(find.text('复制完整备份'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.text('片库仍在保存，请稍后重试'), findsOneWidget);
+      expect(find.text('重新读取'), findsNothing);
+      store.pendingWrite!.complete();
+      await _pumpDialogTransition(tester);
+      await write;
+      expect(copies, 0);
+      await tester.tap(find.text('复制完整备份'));
+      await _pumpDialogTransition(tester);
+      expect(copies, 1);
+      expect(find.text('完整备份已复制到剪贴板'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'late clipboard completion cannot announce backup success in a newer dialog',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(
+            () => LibraryController(store: _BackupStore()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final completion = Completer<void>();
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') await completion.future;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await _openBackupDialog(tester, container);
+      await tester.tap(find.text('复制完整备份'));
+      await tester.pump();
+      await tester.tap(find.text('关闭'));
+      await _pumpDialogTransition(tester);
+      await tester.tap(find.text('完整备份与恢复'));
+      await _pumpDialogTransition(tester);
+      completion.complete();
+      await _pumpDialogTransition(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('完整备份已复制到剪贴板'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('backup conflicts require reread and fresh confirmation twice', (
+    tester,
+  ) async {
+    final store = _BackupStore();
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await _openBackupDialog(tester, container);
+    final code = _backupCode();
+    await tester.enterText(find.byType(TextField), code);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      store.conflict = true;
+      store.data = {
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+      };
+      await _confirmRestore(tester);
+      expect(find.textContaining('其他标签页已更新片库'), findsOneWidget);
+      expect(find.text('备份恢复失败，请检查设备存储'), findsNothing);
+      expect(store.data?['favoriteWorkIds'], ['summer-letter']);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '恢复备份'))
+            .onPressed,
+        isNull,
+      );
+      final writes = store.writes;
+      store.failRead = true;
+      await tester.ensureVisible(find.text('重新读取'));
+      await tester.tap(find.text('重新读取'));
+      await _pumpDialogTransition(tester);
+      expect(find.text('片库读取失败，请重新读取后重试'), findsOneWidget);
+      store.failRead = false;
+      await tester.tap(find.text('重新读取'));
+      await _pumpDialogTransition(tester);
+      expect(store.writes, writes);
+      expect(container.read(libraryProvider).favoriteWorkIds, {
+        'summer-letter',
+      });
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        code,
+      );
+      expect(find.textContaining('已解析 1 部收藏'), findsOneWidget);
+      expect(find.text('覆盖本机片库？'), findsNothing);
+    }
+    store.conflict = false;
+    await tester.tap(find.text('恢复备份'));
+    await _pumpDialogTransition(tester);
+    expect(find.text('覆盖本机片库？'), findsOneWidget);
+    expect(store.data?['favoriteWorkIds'], ['summer-letter']);
+    await tester.tap(find.text('恢复'));
+    await _pumpDialogTransition(tester);
+    expect(store.data?['favoriteWorkIds'], ['rain-echo']);
+  });
+
+  testWidgets(
+    'backup copy waiting on a conflicting write offers explicit reread',
+    (tester) async {
+      final store = _BackupStore();
+      final container = ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final library = container.read(libraryProvider.notifier);
+      await library.ensureReady();
+      await _openBackupDialog(tester, container);
+      final copies = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copies.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      store.pendingWrite = Completer<void>();
+      store.conflict = true;
+      final write = expectLater(
+        library.toggleFavorite('rain-echo'),
+        throwsA(isA<LocalStateConflict>()),
+      );
+      await tester.pump();
+      await tester.tap(find.text('复制完整备份'));
+      await tester.pump();
+      store.pendingWrite!.complete();
+      await _pumpDialogTransition(tester);
+      await write;
+      expect(copies, isEmpty);
+      expect(find.textContaining('其他标签页已更新片库'), findsOneWidget);
+      expect(find.textContaining('剪贴板权限'), findsNothing);
+      final writes = store.writes;
+      await tester.ensureVisible(find.text('重新读取'));
+      await tester.tap(find.text('重新读取'));
+      await _pumpDialogTransition(tester);
+      expect(copies, isEmpty);
+      expect(store.writes, writes);
+      await tester.ensureVisible(find.text('复制完整备份'));
+      await tester.tap(find.text('复制完整备份'));
+      await _pumpDialogTransition(tester);
+      expect(copies, hasLength(1));
+      expect(
+        LibraryBackup.decode(copies.single).snapshot.favoriteWorkIds,
+        isEmpty,
+      );
+    },
+  );
+
+  for (final operation in ['copy', 'reload', 'restore']) {
+    testWidgets('closing backup during $operation ignores late completion', (
+      tester,
+    ) async {
+      final store = _BackupStore();
+      final container = ProviderContainer(
+        overrides: [
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final library = container.read(libraryProvider.notifier);
+      await library.ensureReady();
+      await _openBackupDialog(tester, container);
+      var copies = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copies++;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      Future<void>? write;
+      if (operation == 'reload') {
+        store.conflict = true;
+        await tester.enterText(find.byType(TextField), _backupCode());
+        await _confirmRestore(tester);
+        store.pendingRead = Completer<void>();
+        await tester.ensureVisible(find.text('重新读取'));
+        await tester.tap(find.text('重新读取'));
+      } else {
+        store.pendingWrite = Completer<void>();
+        if (operation == 'copy') {
+          write = library.toggleFavorite('summer-letter');
+          await tester.tap(find.text('复制完整备份'));
+        } else {
+          await tester.enterText(find.byType(TextField), _backupCode());
+          await _confirmRestore(tester);
+        }
+      }
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '恢复备份'))
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.text('关闭'));
+      await _pumpDialogTransition(tester);
+      await tester.tap(find.text('完整备份与恢复'));
+      await _pumpDialogTransition(tester);
+      store.pendingRead?.complete();
+      store.pendingWrite?.complete();
+      await _pumpDialogTransition(tester);
+      if (write != null) await write;
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('完整备份已恢复'), findsNothing);
+      expect(find.text('完整备份已复制到剪贴板'), findsNothing);
+      expect(copies, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('backup clipboard failure retains clipboard feedback', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        libraryProvider.overrideWith(
+          () => LibraryController(store: _BackupStore()),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'denied');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _openBackupDialog(tester, container);
+    await tester.tap(find.text('复制完整备份'));
+    await _pumpDialogTransition(tester);
+    expect(find.text('备份复制失败，请检查剪贴板权限'), findsOneWidget);
+    expect(find.text('重新读取'), findsNothing);
+  });
+
   testWidgets('backup preview confirms replacement and persists the snapshot', (
     tester,
   ) async {

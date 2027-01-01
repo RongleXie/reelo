@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers.dart';
 import '../data/library_repository.dart';
 import '../data/library_transfer.dart';
+import '../data/local_state_store.dart';
 
 class LibraryTransferTile extends ConsumerStatefulWidget {
   const LibraryTransferTile({super.key});
@@ -78,10 +79,34 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
   String? _message;
   bool _saving = false;
   bool _clipboardBusy = false;
+  bool _needsReload = false;
   int _inputRevision = 0;
   MethodChannel? _transferChannel;
   int? _pendingPaste;
   int _lastRequest = 0;
+
+  Future<void> _reload() async {
+    if (_clipboardBusy || _saving) return;
+    final library = ref.read(libraryProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    _pendingPaste = null;
+    setState(() => _clipboardBusy = true);
+    try {
+      await library.retryHydration();
+      container.invalidate(libraryHydrationProvider);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() {
+        _needsReload = false;
+        _message = '已重新读取本机片库，请重新确认合并或复制同步码';
+      });
+    } catch (_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '片库读取失败，请重新读取后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _clipboardBusy = false);
+    }
+  }
 
   bool get _usesNativePaste =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.ohos;
@@ -140,16 +165,21 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
   }
 
   Future<void> _copy() async {
-    if (_clipboardBusy || _saving) return;
+    if (_clipboardBusy || _saving || _needsReload) return;
     _pendingPaste = null;
     setState(() {
       _clipboardBusy = true;
       _message = null;
     });
     String message;
+    var writingClipboard = false;
     try {
       final library = await ref.read(libraryProvider.notifier).savedSnapshot();
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent != true) {
+        setState(() => _clipboardBusy = false);
+        return;
+      }
       if (!library.hasTransferData) {
         setState(() {
           _clipboardBusy = false;
@@ -158,19 +188,24 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
         return;
       }
       final code = LibraryTransfer.encode(library);
+      writingClipboard = true;
       await Clipboard.setData(ClipboardData(text: code));
       message = '同步码已复制，请发送到自己的另一台设备';
+    } on LocalStateConflict {
+      _needsReload = true;
+      message = '其他标签页已更新片库，请重新读取后重做操作。';
     } on LibraryWritePending {
       message = '片库仍在保存，请稍后重试';
     } on FormatException {
       message = '片库中有无法导出的记录，或同步码过长';
     } catch (_) {
-      message = '复制失败，请检查剪贴板权限';
+      _needsReload = !writingClipboard;
+      message = writingClipboard ? '复制失败，请检查剪贴板权限' : '片库读取失败，请重新读取后重试';
     }
     if (mounted) {
       setState(() {
         _clipboardBusy = false;
-        _message = message;
+        if (ModalRoute.of(context)?.isCurrent == true) _message = message;
       });
     }
   }
@@ -236,7 +271,7 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
   }
 
   Future<void> _merge(LibraryTransfer transfer) async {
-    if (_saving) return;
+    if (_saving || _clipboardBusy || _needsReload) return;
     final route = ModalRoute.of(context)!;
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
@@ -247,11 +282,17 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
     try {
       await ref.read(libraryProvider.notifier).mergeTransfer(transfer);
       if (mounted && route.isCurrent) Navigator.pop(context);
-    } catch (_) {
-      message = '片库保存失败，请检查设备存储后重试';
+    } catch (error) {
+      final conflict = error is LocalStateConflict;
+      message = switch (error) {
+        LocalStateConflict() => '其他标签页已更新片库，请重新读取后重做操作。',
+        LibraryWritePending() => '片库仍在保存，请稍后重试',
+        _ => '片库保存失败，请检查设备存储后重试',
+      };
       if (mounted && route.isActive) {
         setState(() {
           _saving = false;
+          _needsReload = conflict;
           _message = message;
         });
         return;
@@ -296,7 +337,8 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: !local.hasTransferData || _clipboardBusy
+                onPressed:
+                    !local.hasTransferData || _clipboardBusy || _needsReload
                     ? null
                     : _copy,
                 icon: const Icon(Icons.copy_rounded),
@@ -346,6 +388,11 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(_message!),
               ),
+            if (_needsReload)
+              TextButton(
+                onPressed: _clipboardBusy || _saving ? null : _reload,
+                child: Text(_clipboardBusy ? '正在读取' : '重新读取'),
+              ),
           ],
         ),
       ),
@@ -361,7 +408,11 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
           )
         else
           FilledButton(
-            onPressed: _saving || identical(merged, local)
+            onPressed:
+                _saving ||
+                    _clipboardBusy ||
+                    _needsReload ||
+                    identical(merged, local)
                 ? null
                 : () => _merge(preview),
             child: Text(_saving ? '保存中' : '合并片库'),

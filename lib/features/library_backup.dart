@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/providers.dart';
 import '../data/library_backup.dart';
 import '../data/library_repository.dart';
+import '../data/local_state_store.dart';
 
 class LibraryBackupTile extends ConsumerStatefulWidget {
   const LibraryBackupTile({super.key});
@@ -71,6 +72,29 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
   LibraryBackup? _preview;
   String? _message;
   bool _busy = false;
+  bool _needsReload = false;
+
+  Future<void> _reload() async {
+    if (_busy) return;
+    final library = ref.read(libraryProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    setState(() => _busy = true);
+    try {
+      await library.retryHydration();
+      container.invalidate(libraryHydrationProvider);
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      setState(() {
+        _needsReload = false;
+        _message = '已重新读取本机片库，请重新确认恢复或复制备份';
+      });
+    } catch (_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '片库读取失败，请重新读取后重试');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -79,23 +103,43 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
   }
 
   Future<void> _copy() async {
-    if (_busy) return;
+    if (_busy || _needsReload) return;
     setState(() {
       _busy = true;
       _message = null;
     });
+    var writingClipboard = false;
     try {
       final snapshot = await ref.read(libraryProvider.notifier).savedSnapshot();
-      await Clipboard.setData(
-        ClipboardData(text: LibraryBackup.encode(snapshot)),
-      );
-      if (mounted) setState(() => _message = '完整备份已复制到剪贴板');
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      final code = LibraryBackup.encode(snapshot);
+      writingClipboard = true;
+      await Clipboard.setData(ClipboardData(text: code));
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '完整备份已复制到剪贴板');
+      }
+    } on LocalStateConflict {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() {
+          _needsReload = true;
+          _message = '其他标签页已更新片库，请重新读取后重做操作；完整恢复需要重新确认。';
+        });
+      }
     } on LibraryWritePending {
-      if (mounted) setState(() => _message = '片库仍在保存，请稍后重试');
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = '片库仍在保存，请稍后重试');
+      }
     } on FormatException catch (error) {
-      if (mounted) setState(() => _message = error.message);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() => _message = error.message);
+      }
     } catch (_) {
-      if (mounted) setState(() => _message = '备份复制失败，请检查剪贴板权限');
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        setState(() {
+          _needsReload = !writingClipboard;
+          _message = writingClipboard ? '备份复制失败，请检查剪贴板权限' : '片库读取失败，请重新读取后重试';
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,7 +193,8 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
 
   Future<void> _restore() async {
     final backup = _preview;
-    if (_busy || backup == null) return;
+    if (_busy || _needsReload || backup == null) return;
+    final route = ModalRoute.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -167,20 +212,31 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || !route.isCurrent || confirmed != true) return;
     setState(() => _busy = true);
     try {
       await ref.read(libraryProvider.notifier).replaceBackup(backup.snapshot);
-      if (mounted) {
+      if (mounted && route.isCurrent) {
         Navigator.pop(context);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('完整备份已恢复')));
       }
+    } on LocalStateConflict {
+      if (mounted && route.isCurrent) {
+        setState(() {
+          _needsReload = true;
+          _message = '其他标签页已更新片库，请重新读取后重做操作；完整恢复需要重新确认。';
+        });
+      }
     } on LibraryWritePending {
-      if (mounted) setState(() => _message = '片库仍在保存，请稍后重试');
+      if (mounted && route.isCurrent) {
+        setState(() => _message = '片库仍在保存，请稍后重试');
+      }
     } catch (_) {
-      if (mounted) setState(() => _message = '备份恢复失败，请检查设备存储');
+      if (mounted && route.isCurrent) {
+        setState(() => _message = '备份恢复失败，请检查设备存储');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -202,7 +258,7 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
             const Text('备份码未加密，请只保存到可信位置。'),
             const SizedBox(height: 12),
             OutlinedButton.icon(
-              onPressed: _busy ? null : _copy,
+              onPressed: _busy || _needsReload ? null : _copy,
               icon: const Icon(Icons.copy_rounded),
               label: Text(_busy ? '处理中' : '复制完整备份'),
             ),
@@ -233,6 +289,11 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
               const SizedBox(height: 12),
               Text(_message!),
             ],
+            if (_needsReload)
+              TextButton(
+                onPressed: _busy ? null : _reload,
+                child: Text(_busy ? '正在读取' : '重新读取'),
+              ),
           ],
         ),
       ),
@@ -242,7 +303,9 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
           child: const Text('关闭'),
         ),
         FilledButton(
-          onPressed: _busy || snapshot == null ? null : _restore,
+          onPressed: _busy || _needsReload || snapshot == null
+              ? null
+              : _restore,
           child: const Text('恢复备份'),
         ),
       ],
