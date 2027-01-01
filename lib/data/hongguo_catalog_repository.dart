@@ -17,7 +17,8 @@ class HongguoCatalogRepository
         PreparableCatalog,
         PaginatedCatalogRepository,
         SearchableCatalogPages,
-        RefreshableCatalog {
+        RefreshableCatalog,
+        CachedFeaturedCatalog {
   HongguoCatalogRepository({String? webProxy, DateTime Function()? now})
     : _proxy = webProxy ?? const String.fromEnvironment('REELO_SOURCE_PROXY'),
       _now = now ?? DateTime.now;
@@ -48,6 +49,12 @@ class HongguoCatalogRepository
 
   @override
   Future<List<Work>> featured() => byGenre('');
+
+  @override
+  List<Work>? get cachedFeatured {
+    final page = _cache[':1'];
+    return page != null && page.expires.isAfter(_now()) ? page.works : null;
+  }
 
   @override
   Future<List<Work>> refreshFeatured() {

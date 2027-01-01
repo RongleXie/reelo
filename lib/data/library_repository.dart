@@ -26,7 +26,11 @@ class LibraryController extends Notifier<LibrarySnapshot> {
   Future<void>? _hydration;
   Object? _hydrationError;
   bool _recoveredCorruptState = false;
+  int _mutationGeneration = 0;
+  Future<bool>? _retry;
   Future<void> _writeTail = Future<void>.value();
+
+  bool get hasStorageConflict => _hydrationError is LocalStateConflict;
 
   @override
   LibrarySnapshot build() {
@@ -41,14 +45,19 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       raw = await _store.read().timeout(_readTimeout);
     } on FormatException {
       _recoveredCorruptState = true;
+      state = const LibrarySnapshot();
       return;
     } catch (error) {
       _hydrationError = error;
       return;
     }
-    if (raw == null) return;
+    if (raw == null) {
+      state = const LibrarySnapshot();
+      return;
+    }
     if (raw['schemaVersion'] != _schemaVersion) {
       _recoveredCorruptState = true;
+      state = const LibrarySnapshot();
       return;
     }
 
@@ -56,6 +65,7 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       state = _decode(raw);
     } on FormatException {
       _recoveredCorruptState = true;
+      state = const LibrarySnapshot();
     } catch (error) {
       _hydrationError = error;
     }
@@ -76,11 +86,21 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       _readTimeout,
       onTimeout: () => throw const LibraryWritePending(),
     );
+    await ensureReady();
     return state;
   }
 
-  Future<bool> retryHydration() async {
+  Future<bool> retryHydration() {
+    if (_retry != null) return _retry!;
     if (_hydrationError == null) return ensureReady();
+    final retry = _reload();
+    _retry = retry;
+    return retry.whenComplete(() => _retry = null);
+  }
+
+  Future<bool> _reload() async {
+    // Drain rejected stale operations before accepting a new user action.
+    await _writeTail;
     _hydrationError = null;
     _recoveredCorruptState = false;
     _hydration = _hydrate();
@@ -315,7 +335,16 @@ class LibraryController extends Notifier<LibrarySnapshot> {
   }
 
   Future<void> _mutate(LibrarySnapshot Function(LibrarySnapshot) update) {
+    final generation = _mutationGeneration;
     final operation = _writeTail.then((_) async {
+      if (generation != _mutationGeneration) {
+        throw const LocalStateConflict();
+      }
+      if (hasStorageConflict) {
+        // Reannounce recovery when a user tries another blocked operation.
+        state = state.copyWith();
+        throw const LocalStateConflict();
+      }
       await ensureReady();
       final previous = state;
       final updated = update(previous);
@@ -323,7 +352,11 @@ class LibraryController extends Notifier<LibrarySnapshot> {
       state = updated;
       try {
         await _store.write(_encode(updated));
-      } catch (_) {
+      } catch (error) {
+        if (error is LocalStateConflict) {
+          _hydrationError = error;
+          _mutationGeneration++;
+        }
         state = previous;
         rethrow;
       }

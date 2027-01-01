@@ -44,6 +44,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   };
   Color _coverLight = reeloAccent;
   bool _libraryNoticeDismissed = false;
+  bool _conflictNoticeDismissed = false;
 
   @override
   void initState() {
@@ -81,6 +82,12 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(libraryProvider);
+    ref.listen(libraryProvider, (previous, next) {
+      if (ref.read(libraryProvider.notifier).hasStorageConflict) {
+        _conflictNoticeDismissed = false;
+      }
+    });
     final libraryHydration = ref.watch(libraryHydrationProvider);
     final libraryNotice = _buildLibraryNotice(libraryHydration);
     final location = widget.location;
@@ -365,6 +372,16 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   Widget? _buildLibraryNotice(AsyncValue<bool> hydration) {
+    if (ref.read(libraryProvider.notifier).hasStorageConflict) {
+      if (_conflictNoticeDismissed) return null;
+      return _LibraryNotice(
+        message: '其他标签页已更新片库。请重新读取后重做操作；完整恢复需要重新确认。',
+        action: '重新读取',
+        onAction: _retryLibraryHydration,
+        onDismiss: _dismissLibraryNotice,
+      );
+    }
+    _conflictNoticeDismissed = false;
     if (_libraryNoticeDismissed) return null;
     if (hydration.hasError) {
       return _LibraryNotice(
@@ -385,10 +402,20 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _dismissLibraryNotice() {
-    setState(() => _libraryNoticeDismissed = true);
+    setState(() {
+      if (ref.read(libraryProvider.notifier).hasStorageConflict) {
+        _conflictNoticeDismissed = true;
+      } else {
+        _libraryNoticeDismissed = true;
+      }
+    });
   }
 
   Future<void> _retryLibraryHydration() async {
+    setState(() {
+      _libraryNoticeDismissed = false;
+      _conflictNoticeDismissed = false;
+    });
     try {
       await ref.read(libraryProvider.notifier).retryHydration();
     } catch (_) {

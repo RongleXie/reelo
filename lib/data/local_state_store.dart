@@ -2,6 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+class LocalStateConflict implements Exception {
+  const LocalStateConflict();
+}
+
 class LocalStateStore {
   LocalStateStore({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('reelo.storage');

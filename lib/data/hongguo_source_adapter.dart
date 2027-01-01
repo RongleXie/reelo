@@ -15,7 +15,8 @@ class HongguoSourceAdapter
         PreparableCatalog,
         PaginatedCatalogRepository,
         SearchableCatalogPages,
-        RefreshableCatalog {
+        RefreshableCatalog,
+        CachedFeaturedCatalog {
   HongguoSourceAdapter({HongguoCatalogRepository? repository})
     : _repository = repository ?? HongguoCatalogRepository();
 
@@ -31,6 +32,9 @@ class HongguoSourceAdapter
 
   @override
   Future<List<Work>> featured() => _repository.featured();
+
+  @override
+  List<Work>? get cachedFeatured => _repository.cachedFeatured;
 
   @override
   Future<List<String>> genres() => _repository.genres();

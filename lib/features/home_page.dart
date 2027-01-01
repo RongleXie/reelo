@@ -9,6 +9,7 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage> {
   late Future<_HomeCatalog> _catalog;
+  _HomeCatalog? _initialCatalog;
   int _selected = 0;
   int _refreshRequest = 0;
 
@@ -21,7 +22,11 @@ class _HomePageState extends ConsumerState<HomePage> {
   void _load() {
     _selected = 0;
     _refreshRequest++;
-    _catalog = _fetch(ref.read(catalogRepositoryProvider));
+    final source = ref.read(catalogRepositoryProvider);
+    final cached = source.cachedFeatured;
+    final initial = cached == null ? null : _HomeCatalog(cached, source);
+    _initialCatalog = initial;
+    _catalog = initial == null ? _fetch(source) : Future.value(initial);
   }
 
   Future<_HomeCatalog> _fetch(
@@ -31,9 +36,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final works = await (refresh
         ? source.refreshFeatured()
         : source.featured());
-    final seen = <String>{};
-    final unique = works.where((w) => seen.add(w.id)).toList();
-    return _HomeCatalog(unique, source);
+    return _HomeCatalog(works, source);
   }
 
   Future<void> _refresh() async {
@@ -61,7 +64,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     final library = ref.watch(libraryProvider);
     final tv = ref.watch(televisionProvider);
     return FutureBuilder<_HomeCatalog>(
+      key: ObjectKey(ref.watch(catalogRepositoryProvider)),
       future: _catalog,
+      initialData: _initialCatalog,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return ReeloPage(
@@ -216,8 +221,11 @@ class _HomePageState extends ConsumerState<HomePage> {
 }
 
 class _HomeCatalog {
-  _HomeCatalog(this.works, this.source);
-  final List<Work> works;
+  _HomeCatalog(List<Work> items, this.source) {
+    final seen = <String>{};
+    works = items.where((work) => seen.add(work.id)).toList();
+  }
+  late final List<Work> works;
   final CatalogRepository source;
   Future<List<String>>? genres;
 
@@ -536,6 +544,16 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
 
   Work get work => widget.works[widget.selected];
 
+  bool _shortPhone(double width) =>
+      width < 360 && MediaQuery.sizeOf(context).height <= 740;
+
+  double _posterWidth(double width) {
+    if (!_shortPhone(width)) return width.clamp(0.0, 380.0) * .55;
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
+    // Normal text shares the stage with a carousel occupying 46% of its width.
+    return width * (large ? .40 : .368);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -721,7 +739,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                 }
                 _drag += details.delta.dx;
                 if (!motion) return;
-                final travel = _drag / _FeaturedPosters.posterWidth(width);
+                final travel = _drag / _posterWidth(width);
                 _position.value = _dragOrigin - travel.clamp(-1.0, 1.0);
               },
         onHorizontalDragCancel: () {
@@ -745,6 +763,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 640;
               final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
+              final shortPhone = !wide && _shortPhone(constraints.maxWidth);
               final theme = Theme.of(context);
               final surface = theme.scaffoldBackgroundColor;
               final backdrop = wide
@@ -825,7 +844,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                   ),
                 ),
               ];
-              final actions = !wide && (large || constraints.maxWidth < 320)
+              final actions =
+                  !wide &&
+                      (large || constraints.maxWidth < (shortPhone ? 280 : 320))
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: actionButtons,
@@ -834,7 +855,7 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                       alignment: wide
                           ? WrapAlignment.start
                           : WrapAlignment.center,
-                      spacing: wide ? 8 : 16,
+                      spacing: wide || shortPhone ? 8 : 16,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: actionButtons,
@@ -883,6 +904,20 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
               final padding = wide ? 32.0 : 16.0;
               if (!wide) {
                 final ambient = current.featureAsset ?? current.posterAsset;
+                final posters = _dragMotion(
+                  width: constraints.maxWidth,
+                  motion: motion && choices == 2,
+                  child: _FeaturedPosters(
+                    activePoster: _activePoster,
+                    works: widget.works,
+                    selected: widget.selected,
+                    position: _position,
+                    onSelect: select,
+                    onOpen: openDetail,
+                    motion: motion,
+                    width: _posterWidth(constraints.maxWidth),
+                  ),
+                );
                 final content = Stack(
                   children: [
                     Positioned.fill(
@@ -936,35 +971,38 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     ),
                     Padding(
                       padding: EdgeInsets.only(
-                        top: 12,
+                        top: shortPhone ? 8 : 12,
                         bottom: choices > 1 ? 2 : 20,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          _dragMotion(
-                            width: constraints.maxWidth,
-                            motion: motion && choices == 2,
-                            child: _FeaturedPosters(
-                              activePoster: _activePoster,
-                              works: widget.works,
-                              selected: widget.selected,
-                              position: _position,
-                              onSelect: select,
-                              onOpen: openDetail,
-                              motion: motion,
+                          if (shortPhone && !large)
+                            Row(
+                              children: [
+                                SizedBox(
+                                  width: constraints.maxWidth * .46,
+                                  child: posters,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(child: info),
+                                const SizedBox(width: 8),
+                              ],
+                            )
+                          else ...[
+                            posters,
+                            SizedBox(height: shortPhone ? 12 : 20),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: padding,
+                              ),
+                              child: info,
                             ),
-                          ),
-                          const SizedBox(height: 20),
+                          ],
+                          SizedBox(height: shortPhone ? 12 : 18),
                           Padding(
                             padding: EdgeInsets.symmetric(horizontal: padding),
-                            child: Column(
-                              children: [
-                                info,
-                                const SizedBox(height: 18),
-                                actions,
-                              ],
-                            ),
+                            child: actions,
                           ),
                           if (choices > 1) Center(child: tabs),
                         ],
@@ -1164,6 +1202,7 @@ class _FeaturedPosters extends StatelessWidget {
     required this.onSelect,
     required this.onOpen,
     required this.motion,
+    required this.width,
   });
 
   final Key activePoster;
@@ -1173,29 +1212,23 @@ class _FeaturedPosters extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final VoidCallback onOpen;
   final bool motion;
-
-  static double posterWidth(double width) => width.clamp(0.0, 380.0) * .55;
+  final double width;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final width = posterWidth(constraints.maxWidth);
-      return Center(
-        child: SizedBox(
-          width: 380,
-          height: width * 1.5,
-          child: ClipRect(
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                for (var i = 0; i < works.length; i++)
-                  if (i == selected || works.length >= 3) _poster(i, width),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) => Center(
+    child: SizedBox(
+      width: 380,
+      height: width * 1.5,
+      child: ClipRect(
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            for (var i = 0; i < works.length; i++)
+              if (i == selected || works.length >= 3) _poster(i, width),
+          ],
         ),
-      );
-    },
+      ),
+    ),
   );
 
   Widget _poster(int index, double width) {

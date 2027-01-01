@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:reelo/core/providers.dart';
+import 'package:reelo/data/library_repository.dart';
+import 'package:reelo/data/local_state_store.dart';
 
 const _savedLibrary = {
   'schemaVersion': 1,
@@ -142,4 +144,193 @@ void main() {
       });
     },
   );
+
+  test('old schema tabs reject stale favorites', () async {
+    final shared = _SharedLibrary(
+      jsonEncode({
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+        'progress': <Object>[],
+      }),
+    );
+    final first = _libraryTab(shared);
+    final second = _libraryTab(shared);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final a = first.read(libraryProvider.notifier);
+    final b = second.read(libraryProvider.notifier);
+    await Future.wait([a.ensureReady(), b.ensureReady()]);
+
+    await a.toggleFavorite('rain-echo');
+    await expectLater(
+      b.toggleFavorite('night-train'),
+      throwsA(isA<LocalStateConflict>()),
+    );
+    expect(b.hasStorageConflict, isTrue);
+    expect(shared.writes, 1);
+    expect(second.read(libraryProvider).favoriteWorkIds, {'summer-letter'});
+    await expectLater(
+      b.toggleFavorite('another-work'),
+      throwsA(isA<LocalStateConflict>()),
+    );
+    expect(shared.attempts, 2);
+
+    expect(await b.retryHydration(), isFalse);
+    expect(b.hasStorageConflict, isFalse);
+    expect(second.read(libraryProvider).favoriteWorkIds, {
+      'summer-letter',
+      'rain-echo',
+    });
+    await b.toggleFavorite('night-train');
+    expect((jsonDecode(shared.encoded!) as Map)['favoriteWorkIds'], [
+      'summer-letter',
+      'rain-echo',
+      'night-train',
+    ]);
+  });
+
+  test('restore rejects stale queued mutations', () async {
+    final shared = _SharedLibrary(jsonEncode(_savedLibrary));
+    final first = _libraryTab(shared);
+    final second = _libraryTab(shared);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final a = first.read(libraryProvider.notifier);
+    final b = second.read(libraryProvider.notifier);
+    await Future.wait([a.ensureReady(), b.ensureReady()]);
+    final original = second.read(libraryProvider);
+    final replacement = original.copyWith(
+      favoriteWorkIds: {'rain-echo'},
+      searchHistory: ['restored'],
+      lightTheme: false,
+    );
+    await a.replaceBackup(replacement);
+    final restored = shared.encoded;
+
+    final preference = b.setAppearance(lightTheme: false);
+    final queuedRestore = b.replaceBackup(original);
+    await Future.wait([
+      expectLater(preference, throwsA(isA<LocalStateConflict>())),
+      expectLater(queuedRestore, throwsA(isA<LocalStateConflict>())),
+    ]);
+    expect(shared.encoded, restored);
+    expect(shared.attempts, 2);
+    await expectLater(b.savedSnapshot(), throwsA(isA<LocalStateConflict>()));
+
+    final reads = shared.reads;
+    await Future.wait([b.retryHydration(), b.retryHydration()]);
+    expect(shared.reads, reads + 1);
+    final reread = await b.savedSnapshot();
+    expect(reread.favoriteWorkIds, {'rain-echo'});
+    expect(reread.searchHistory, ['restored']);
+    expect(reread.followedWorkIds, original.followedWorkIds);
+    expect(reread.progressByWorkId.keys, original.progressByWorkId.keys);
+    expect(shared.encoded, restored);
+
+    // A new, explicit confirmation may replace the complete snapshot.
+    await b.replaceBackup(original);
+    final restoredAgain = _libraryTab(shared);
+    addTearDown(restoredAgain.dispose);
+    final result = await restoredAgain
+        .read(libraryProvider.notifier)
+        .savedSnapshot();
+    expect(result.favoriteWorkIds, original.favoriteWorkIds);
+    expect(result.followedWorkIds, original.followedWorkIds);
+    expect(result.followedEpisodeCounts, original.followedEpisodeCounts);
+    expect(
+      result.followedLatestEpisodeCounts,
+      original.followedLatestEpisodeCounts,
+    );
+    expect(result.searchHistory, original.searchHistory);
+    expect(result.autoPlay, original.autoPlay);
+    expect(result.playbackSpeed, original.playbackSpeed);
+    expect(result.compactPosters, original.compactPosters);
+    expect(result.lightTheme, original.lightTheme);
+    final progress = result.progressByWorkId['summer-letter']!;
+    expect(progress.episodeId, 'summer-letter-02');
+    expect(progress.position, const Duration(seconds: 42));
+    expect(progress.duration, const Duration(seconds: 90));
+    expect(progress.updatedAt, DateTime.utc(2026, 12, 30));
+  });
+
+  test('failed reread blocks writes until retry', () async {
+    final shared = _SharedLibrary(jsonEncode(_savedLibrary));
+    final first = _libraryTab(shared);
+    final second = _libraryTab(shared);
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    final a = first.read(libraryProvider.notifier);
+    final b = second.read(libraryProvider.notifier);
+    await Future.wait([a.ensureReady(), b.ensureReady()]);
+    await a.toggleFavorite('rain-echo');
+    await expectLater(
+      b.toggleFavorite('night-train'),
+      throwsA(isA<LocalStateConflict>()),
+    );
+    final writes = shared.attempts;
+    shared.denyRead = true;
+    await expectLater(b.retryHydration(), throwsStateError);
+    await expectLater(b.toggleFavorite('night-train'), throwsStateError);
+    expect(shared.attempts, writes);
+
+    shared.denyRead = false;
+    shared.encoded = null;
+    await b.retryHydration();
+    expect((await b.savedSnapshot()).favoriteWorkIds, isEmpty);
+    shared.denyWrite = true;
+    await expectLater(b.toggleFavorite('night-train'), throwsStateError);
+    expect((await b.savedSnapshot()).favoriteWorkIds, isEmpty);
+    expect(shared.encoded, isNull);
+    shared.denyWrite = false;
+    await b.toggleFavorite('night-train');
+    expect((await b.savedSnapshot()).favoriteWorkIds, {'night-train'});
+  });
+}
+
+ProviderContainer _libraryTab(_SharedLibrary shared) => ProviderContainer(
+  overrides: [
+    libraryProvider.overrideWith(
+      () => LibraryController(store: _TabStateStore(shared)),
+    ),
+  ],
+);
+
+class _SharedLibrary {
+  _SharedLibrary(this.encoded);
+
+  String? encoded;
+  int reads = 0;
+  int attempts = 0;
+  int writes = 0;
+  bool denyRead = false;
+  bool denyWrite = false;
+}
+
+// Model the storage boundary's serialized compare-and-set for controller tests.
+// Browser regressions must also exercise the actual IndexedDB scope.
+class _TabStateStore extends LocalStateStore {
+  _TabStateStore(this.shared);
+
+  final _SharedLibrary shared;
+  String? _lastEncoded;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    shared.reads++;
+    if (shared.denyRead) throw StateError('Read denied');
+    _lastEncoded = shared.encoded;
+    return _lastEncoded == null
+        ? null
+        : jsonDecode(_lastEncoded!) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async {
+    shared.attempts++;
+    if (shared.encoded != _lastEncoded) throw const LocalStateConflict();
+    if (shared.denyWrite) throw StateError('Write denied');
+    shared.encoded = jsonEncode(value);
+    _lastEncoded = shared.encoded;
+    shared.writes++;
+  }
 }

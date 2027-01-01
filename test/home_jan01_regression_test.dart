@@ -1,0 +1,311 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/app.dart';
+import 'package:reelo/core/providers.dart';
+import 'package:reelo/core/router.dart';
+import 'package:reelo/core/theme.dart';
+import 'package:reelo/data/catalog_repository.dart';
+import 'package:reelo/domain/models.dart';
+import 'package:reelo/features/pages.dart';
+import 'package:reelo/playback/player_backend.dart';
+import 'package:reelo/shared/app_shell.dart';
+
+Future<ProviderContainer> _container(
+  WidgetTester tester,
+  CatalogRepository source,
+) async {
+  const channel = MethodChannel('reelo.storage');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (_) async => null);
+  final container = ProviderContainer(
+    overrides: [
+      catalogRepositoryProvider.overrideWithValue(source),
+      playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+    ],
+  );
+  await container.read(libraryProvider.notifier).savedSnapshot();
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+  return container;
+}
+
+Widget _home(ProviderContainer container, {bool visible = true}) =>
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: reeloTheme,
+        home: Scaffold(body: visible ? const HomePage() : const SizedBox()),
+      ),
+    );
+
+class _CachedCatalog extends DemoCatalogRepository
+    implements CachedFeaturedCatalog, RefreshableCatalog {
+  _CachedCatalog(this.works, {bool warm = false})
+    : cachedFeatured = warm ? works : null;
+
+  final List<Work> works;
+  @override
+  List<Work>? cachedFeatured;
+  Completer<List<Work>>? pending;
+  int loads = 0;
+
+  @override
+  Future<List<Work>> featured() async {
+    loads++;
+    return cachedFeatured = await (pending?.future ?? Future.value(works));
+  }
+
+  @override
+  Future<List<Work>> refreshFeatured() {
+    cachedFeatured = null;
+    return featured();
+  }
+
+  @override
+  Future<Work?> refreshWork(String workId) => findWork(workId);
+}
+
+void main() {
+  testWidgets('warm home paints its catalog on the first remounted frame', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final works = await DemoCatalogRepository().featured();
+    final source = _CachedCatalog(works);
+    final container = await _container(tester, source);
+    await tester.pumpWidget(_home(container));
+    await tester.pumpAndSettle();
+    expect(source.loads, 1);
+    await tester.pumpWidget(_home(container, visible: false));
+    await tester.pumpWidget(_home(container));
+    expect(find.byType(CoverLight), findsOneWidget);
+    expect(find.byType(ReeloLoading), findsNothing);
+    expect(find.text(works.first.title), findsOneWidget);
+    final stage = tester.element(find.byType(CoverLight));
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    scroll.position.jumpTo(24);
+    await tester.pump();
+    expect(tester.element(find.byType(CoverLight)), same(stage));
+    expect(scroll.position.pixels, 24);
+    await tester.tap(find.byTooltip(works[1].title));
+    await tester.pumpAndSettle();
+    expect(tester.element(find.byType(CoverLight)), same(stage));
+    expect(
+      tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+      works[1].id,
+    );
+    expect(source.loads, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tab return paints a warm catalog before the next async frame', (
+    tester,
+  ) async {
+    final works = await DemoCatalogRepository().featured();
+    final source = _CachedCatalog(works);
+    final container = await _container(tester, source);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    final router = container.read(routerProvider);
+    router.go('/library');
+    await tester.pumpAndSettle();
+    expect(find.byType(HomePage), findsNothing);
+    router.go('/');
+    await tester.pump();
+    expect(find.byType(HomePage), findsOneWidget);
+    expect(find.byType(CoverLight), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(HomePage),
+        matching: find.byType(ReeloLoading),
+      ),
+      findsNothing,
+    );
+    await tester.pumpAndSettle();
+    expect(source.loads, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('source replacement rejects the previous warm first frame', (
+    tester,
+  ) async {
+    final works = await DemoCatalogRepository().featured();
+    final oldSource = _CachedCatalog(works, warm: true);
+    final newSource = _CachedCatalog(works.reversed.toList())
+      ..pending = Completer<List<Work>>();
+    final container = await _container(tester, oldSource);
+    await tester.pumpWidget(_home(container));
+    await tester.pumpAndSettle();
+    container.updateOverrides([
+      catalogRepositoryProvider.overrideWithValue(newSource),
+      playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+    ]);
+    await tester.pump();
+    expect(find.byType(CoverLight), findsNothing);
+    expect(find.byType(ReeloLoading), findsOneWidget);
+    newSource.pending!.completeError(StateError('unavailable'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CoverLight), findsNothing);
+    expect(find.text('内容加载失败'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('failed refresh keeps the page and invalidates a remount seed', (
+    tester,
+  ) async {
+    final works = await DemoCatalogRepository().featured();
+    final source = _CachedCatalog(works, warm: true);
+    final container = await _container(tester, source);
+    await tester.pumpWidget(_home(container));
+    await tester.pumpAndSettle();
+    final stage = tester.element(find.byType(CoverLight));
+    source.pending = Completer<List<Work>>();
+    final refresh = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator),
+    );
+    final refreshed = refresh.onRefresh();
+    source.pending!.completeError(StateError('refresh failed'));
+    await refreshed;
+    await tester.pump();
+    expect(tester.element(find.byType(CoverLight)), same(stage));
+    expect(source.cachedFeatured, isNull);
+    await tester.pumpWidget(_home(container, visible: false));
+    source.pending = Completer<List<Work>>();
+    await tester.pumpWidget(_home(container));
+    expect(find.byType(CoverLight), findsNothing);
+    expect(find.byType(ReeloLoading), findsOneWidget);
+    source.pending!.complete(works.reversed.toList());
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+      works.last.id,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in [const Size(320, 700), const Size(390, 844)]) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'home continuation remains reachable at $size with $scale text',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final works = await DemoCatalogRepository().featured();
+          final source = _CachedCatalog([
+            works.first,
+            const Work(
+              id: 'long-feature',
+              title: '雨夜之后我们终于等到那封迟来的回信',
+              tagline: '',
+              description: '',
+              genres: ['悬疑', '都市'],
+              episodes: [],
+              posterColors: [0xFF122C4A, 0xFF8CD7D7],
+              accentColor: 0xFF67D7E9,
+              badge: '本周热播',
+            ),
+            works[1],
+            works.last,
+          ]);
+          final container = await _container(tester, source);
+          await container
+              .read(libraryProvider.notifier)
+              .saveProgress(
+                workId: works.last.id,
+                episodeId: works.last.episodes[1].id,
+                position: const Duration(seconds: 21),
+                duration: const Duration(seconds: 45),
+              );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const ReeloApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final dock = find.byKey(const ValueKey('floating-dock-首页'));
+          final continuation = find.text('继续第 2 集');
+          final card = find
+              .ancestor(of: continuation, matching: find.byType(InkWell))
+              .first;
+          if (size.width == 320 && scale == 1) {
+            expect(
+              tester.getRect(card).bottom,
+              lessThan(tester.getRect(dock).top),
+            );
+            expect(card.hitTestable(), findsOneWidget);
+          }
+          final poster = tester.getRect(
+            find.byKey(ValueKey('${works.first.id}-mobile')),
+          );
+          expect(poster.width / poster.height, closeTo(2 / 3, .001));
+          final primary = find.bySubtype<FilledButton>().first;
+          expect(tester.getSize(primary).height, greaterThanOrEqualTo(44));
+          await tester.ensureVisible(find.byTooltip(source.works[1].title));
+          await tester.tap(find.byTooltip(source.works[1].title));
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+            source.works[1].id,
+          );
+          final scroll = find
+              .descendant(
+                of: find.byType(HomePage),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          final position = tester.state<ScrollableState>(scroll).position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final lastPoster = find
+              .descendant(
+                of: find.byType(HomePage),
+                matching: find.byType(PosterArtwork),
+              )
+              .last;
+          expect(
+            tester.getRect(lastPoster).bottom,
+            lessThan(tester.getRect(dock).top),
+          );
+          expect(lastPoster.hitTestable(), findsOneWidget);
+          await tester.ensureVisible(card);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(card).bottom,
+            lessThan(tester.getRect(dock).top),
+          );
+          expect(card.hitTestable(), findsOneWidget);
+          await tester.tap(card);
+          await tester.pumpAndSettle();
+          expect(
+            container
+                .read(routerProvider)
+                .routeInformationProvider
+                .value
+                .uri
+                .path,
+            '/play/${works.last.id}/${works.last.episodes[1].id}',
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+}

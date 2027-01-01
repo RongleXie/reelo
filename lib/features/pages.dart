@@ -2125,10 +2125,17 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final headerStart = wide ? .98 : .95;
     final synopsisStart = featured ? (viewport.width < 430 ? .12 : .48) : .88;
     final rowsStart = featured && !wide ? .12 : .68;
-    Widget reveal(Widget child, double start) {
+    // On a narrow feature flight the poster stays above these lower sections.
+    final lowerReverseEnd = featured && viewport.width < 430 ? .12 : null;
+    Widget reveal(Widget child, double start, {double? reverseEnd}) {
       final flight = _posterFlight;
       if (poster == null || flight == null) return child;
-      return _DetailReveal(flight: flight, start: start, child: child);
+      return _DetailReveal(
+        flight: flight,
+        start: start,
+        reverseEnd: reverseEnd,
+        child: child,
+      );
     }
 
     final info = LayoutBuilder(
@@ -2163,7 +2170,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
             reveal(cover, titleStart),
             const SizedBox(height: 22),
             reveal(actions, headerStart),
-            reveal(synopsis, synopsisStart),
+            reveal(synopsis, synopsisStart, reverseEnd: lowerReverseEnd),
           ],
         );
       },
@@ -2171,6 +2178,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final episodes = reveal(
       selection ?? const _DetailEpisodesSkeleton(),
       rowsStart,
+      reverseEnd: lowerReverseEnd,
     );
     final page = ReeloPage(
       bottomPadding: 32,
@@ -2304,34 +2312,60 @@ class _DetailPageState extends ConsumerState<DetailPage> {
   }
 }
 
-class _DetailReveal extends StatelessWidget {
+class _DetailReveal extends StatefulWidget {
   const _DetailReveal({
     required this.flight,
     required this.start,
     required this.child,
+    this.reverseEnd,
   });
 
   final Animation<double> flight;
   final double start;
+  final double? reverseEnd;
   final Widget child;
+
+  @override
+  State<_DetailReveal> createState() => _DetailRevealState();
+}
+
+class _DetailRevealState extends State<_DetailReveal> {
+  double? _reverseOpacity;
+  double? _reverseProgress;
 
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final reveal = Interval(start, 1);
+    final reveal = Interval(widget.start, 1);
     return AnimatedBuilder(
-      animation: flight,
-      child: child,
+      animation: widget.flight,
+      child: widget.child,
       builder: (context, child) {
+        final flight = widget.flight;
         final moving = !flight.isCompleted;
+        var opacity = reveal.transform(flight.value);
+        final reverseEnd = widget.reverseEnd;
+        if (flight.status == AnimationStatus.reverse && reverseEnd != null) {
+          final exit = Interval(0, reverseEnd);
+          // Preserve the partially revealed frame when entry is interrupted.
+          _reverseOpacity ??= opacity;
+          _reverseProgress ??= exit.transform(flight.value);
+          opacity = _reverseProgress == 0
+              ? 0
+              : _reverseOpacity! *
+                    (exit.transform(flight.value) / _reverseProgress!).clamp(
+                      0.0,
+                      1.0,
+                    );
+        } else {
+          _reverseOpacity = null;
+          _reverseProgress = null;
+        }
         return ExcludeFocus(
           excluding: moving,
           child: IgnorePointer(
             ignoring: moving,
-            child: Opacity(
-              opacity: reduced ? 1 : reveal.transform(flight.value),
-              child: child,
-            ),
+            child: Opacity(opacity: reduced ? 1 : opacity, child: child),
           ),
         );
       },
@@ -2403,26 +2437,31 @@ class _DetailCover extends StatelessWidget {
       final countStyle = Theme.of(
         context,
       ).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
-      final sourceSize = _measureText(
-        context,
-        work.sourceName,
-        sourceStyle,
-        maxWidth: copyWidth,
-      );
-      // A catalog preview can omit public episodes. Reserve the known range
-      // so its shorter count cannot move the title when detail arrives.
-      final reserveCount = work.isRemote && total != null
-          ? '公开 $total / 共 $total 集'
-          : episodeLabel;
-      final countSize = _measureText(
-        context,
-        reserveCount,
-        countStyle,
-        maxWidth: copyWidth,
-      );
-      final countHeight = sourceSize.width + 10 + countSize.width <= copyWidth
-          ? math.max(sourceSize.height, countSize.height)
-          : sourceSize.height + 4 + countSize.height;
+      final separateMetadata =
+          preserveMetadataGeometry || (work.isRemote && total == null);
+      var countHeight = 0.0;
+      if (!separateMetadata) {
+        final sourceSize = _measureText(
+          context,
+          work.sourceName,
+          sourceStyle,
+          maxWidth: copyWidth,
+        );
+        // A catalog preview can omit public episodes. Reserve the known range
+        // so its shorter count cannot move the title when detail arrives.
+        final reserveCount = work.isRemote && total != null
+            ? '公开 $total / 共 $total 集'
+            : episodeLabel;
+        final countSize = _measureText(
+          context,
+          reserveCount,
+          countStyle,
+          maxWidth: copyWidth,
+        );
+        countHeight = sourceSize.width + 10 + countSize.width <= copyWidth
+            ? math.max(sourceSize.height, countSize.height)
+            : sourceSize.height + 4 + countSize.height;
+      }
       const genreSize = 12.0;
       final genreLabel = work.genres.take(3).join(' · ');
       final compactGenres =
@@ -2520,8 +2559,7 @@ class _DetailCover extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (preserveMetadataGeometry ||
-                      (work.isRemote && total == null))
+                  if (separateMetadata)
                     // Keep both rows independent of the arriving public count.
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

@@ -43,7 +43,16 @@ abstract interface class RefreshableCatalog {
   Future<Work?> refreshWork(String workId);
 }
 
+abstract interface class CachedFeaturedCatalog {
+  /// The same valid snapshot returned by featured, or null after invalidation.
+  List<Work>? get cachedFeatured;
+}
+
 extension CatalogCapabilities on CatalogRepository {
+  List<Work>? get cachedFeatured => this is CachedFeaturedCatalog
+      ? (this as CachedFeaturedCatalog).cachedFeatured
+      : null;
+
   String? get searchScopeNotice => this is PaginatedCatalogRepository
       ? (this as PaginatedCatalogRepository).searchScopeNotice
       : null;

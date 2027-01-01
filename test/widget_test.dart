@@ -526,6 +526,53 @@ void main() {
     }
   }
 
+  testWidgets('storage conflicts offer reread again after dismissal', (
+    tester,
+  ) async {
+    final store = _ConflictingStateStore();
+    final container = ProviderContainer(
+      overrides: [
+        _demoCatalog,
+        libraryProvider.overrideWith(() => LibraryController(store: store)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ReeloApp()),
+    );
+    await tester.pumpAndSettle();
+    final controller = container.read(libraryProvider.notifier);
+    await expectLater(
+      controller.toggleFavorite('night-train'),
+      throwsA(isA<LocalStateConflict>()),
+    );
+    await tester.pumpAndSettle();
+    const message = '其他标签页已更新片库。请重新读取后重做操作；完整恢复需要重新确认。';
+    expectNotice(message, '重新读取');
+    await tester.tap(find.byTooltip('关闭提示'));
+    await tester.pumpAndSettle();
+    expectNoticeAbsent(message, '重新读取');
+
+    await expectLater(
+      controller.toggleFavorite('night-train'),
+      throwsA(isA<LocalStateConflict>()),
+    );
+    await tester.pumpAndSettle();
+    expectNotice(message, '重新读取');
+    expect(store.writes, 1);
+    await tester.tap(find.text('重新读取'));
+    await tester.pumpAndSettle();
+    expectNoticeAbsent(message, '重新读取');
+    expect(container.read(libraryProvider).favoriteWorkIds, {'rain-echo'});
+    expect(store.writes, 1);
+    await controller.toggleFavorite('night-train');
+    expect(container.read(libraryProvider).favoriteWorkIds, {
+      'rain-echo',
+      'night-train',
+    });
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('storage read errors are visible and recoverable', (
     tester,
   ) async {
@@ -922,5 +969,26 @@ class _FailingCatalogRepository extends DemoCatalogRepository {
   @override
   Future<List<Work>> featured() async {
     throw StateError('catalog unavailable');
+  }
+}
+
+class _ConflictingStateStore extends LocalStateStore {
+  int reads = 0;
+  int writes = 0;
+
+  @override
+  Future<Map<String, dynamic>?> read() async {
+    reads++;
+    return {
+      'schemaVersion': 1,
+      'favoriteWorkIds': [reads == 1 ? 'summer-letter' : 'rain-echo'],
+      'progress': <Object>[],
+    };
+  }
+
+  @override
+  Future<void> write(Map<String, dynamic> value) async {
+    writes++;
+    if (reads == 1) throw const LocalStateConflict();
   }
 }
