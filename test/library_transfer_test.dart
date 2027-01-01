@@ -176,11 +176,14 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      var clipboardCalls = 0;
+      final clipboardCalls = <String>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method.startsWith('Clipboard.')) clipboardCalls++;
+        if (call.method.startsWith('Clipboard.')) {
+          clipboardCalls.add(call.method);
+        }
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
         return null;
       });
       addTearDown(
@@ -199,11 +202,14 @@ void main() {
       await tester.ensureVisible(find.byType(LibraryTransferTile));
       await tester.tap(find.text('手动同步片库'));
       await tester.pumpAndSettle();
+      expect(clipboardCalls, isEmpty);
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       await tester.tap(find.text('预览合并'));
       await tester.pumpAndSettle();
       expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+      expect(clipboardCalls, isNotEmpty);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       final merge = find.widgetWithText(FilledButton, '合并片库');
       expect(tester.widget<FilledButton>(merge).onPressed, isNotNull);
       store.conflict = true;
@@ -215,6 +221,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('其他标签页已更新片库，请重新读取后重做操作。'), findsOneWidget);
       final writes = store.writes;
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
+      final callsBeforeRecovery = clipboardCalls.length;
       final late = completion != 'failure before close';
       final fails = completion != 'success after close';
       store.failRead = fails;
@@ -269,7 +277,7 @@ void main() {
       });
       expect(store.data?['favoriteWorkIds'], ['summer-letter']);
       expect(store.writes, writes);
-      expect(clipboardCalls, 0);
+      expect(clipboardCalls.length, callsBeforeRecovery);
       expect(tester.takeException(), isNull);
       store.conflict = false;
       await tester.tap(find.text('我的'));
@@ -277,6 +285,7 @@ void main() {
       await tester.ensureVisible(find.byType(LibraryTransferTile));
       await tester.tap(find.text('手动同步片库'));
       await tester.pumpAndSettle();
+      expect(clipboardCalls.length, callsBeforeRecovery);
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       await tester.tap(find.text('预览合并'));
@@ -291,7 +300,7 @@ void main() {
         'summer-letter',
         _id,
       });
-      expect(clipboardCalls, 0);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       expect(tester.takeException(), isNull);
     });
   }

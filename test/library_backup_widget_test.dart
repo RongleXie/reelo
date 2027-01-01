@@ -115,11 +115,14 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      var clipboardCalls = 0;
+      final clipboardCalls = <String>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method.startsWith('Clipboard.')) clipboardCalls++;
+        if (call.method.startsWith('Clipboard.')) {
+          clipboardCalls.add(call.method);
+        }
+        if (call.method == 'Clipboard.hasStrings') return {'value': false};
         return null;
       });
       addTearDown(
@@ -137,9 +140,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(LibraryBackupTile));
       await tester.tap(find.text('完整备份与恢复'));
-      await tester.pumpAndSettle();
+      // The launching tile stays busy until this dialog closes.
+      await _pumpDialogTransition(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(clipboardCalls, isEmpty);
       final code = _backupCode();
       await tester.enterText(find.byType(TextField), code);
+      await _pumpDialogTransition(tester);
+      expect(clipboardCalls, isNotEmpty);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       store.conflict = true;
       store.data = {
         'schemaVersion': 1,
@@ -148,6 +157,8 @@ void main() {
       await _confirmRestore(tester);
       expect(find.textContaining('其他标签页已更新片库，'), findsOneWidget);
       final writes = store.writes;
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
+      final callsBeforeRecovery = clipboardCalls.length;
       final late = completion != 'failure before close';
       final fails = completion != 'success after close';
       store.failRead = fails;
@@ -163,7 +174,7 @@ void main() {
         expect(find.text('正在读取'), findsOneWidget);
       }
       if (!late) {
-        await tester.pumpAndSettle();
+        await _pumpDialogTransition(tester);
         expect(find.text('片库读取失败，请重新读取后重试'), findsOneWidget);
         expect(
           tester
@@ -208,14 +219,16 @@ void main() {
       });
       expect(store.data?['favoriteWorkIds'], ['summer-letter']);
       expect(store.writes, writes);
-      expect(clipboardCalls, 0);
+      expect(clipboardCalls.length, callsBeforeRecovery);
       expect(tester.takeException(), isNull);
       store.conflict = false;
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(LibraryBackupTile));
       await tester.tap(find.text('完整备份与恢复'));
-      await tester.pumpAndSettle();
+      await _pumpDialogTransition(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(clipboardCalls.length, callsBeforeRecovery);
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       expect(find.text('覆盖本机片库？'), findsNothing);
@@ -223,7 +236,7 @@ void main() {
       await _confirmRestore(tester);
       expect(store.writes, writes + 1);
       expect(store.data?['favoriteWorkIds'], ['rain-echo']);
-      expect(clipboardCalls, 0);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       expect(tester.takeException(), isNull);
     });
   }
