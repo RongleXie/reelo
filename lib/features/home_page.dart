@@ -762,12 +762,42 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
             final large = MediaQuery.textScalerOf(context).scale(1) > 1.35;
             final shortPhone = !wide && _shortPhone(constraints.maxWidth);
             final theme = Theme.of(context);
+            final textScaler = MediaQuery.textScalerOf(context);
+            final textDirection = Directionality.of(context);
+            final locale = Localizations.maybeLocaleOf(context);
+            final detailTextStyle = theme.textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w400,
+            );
+            final inlinePhoneActions =
+                !wide && !shortPhone && !large && constraints.maxWidth >= 320;
+            var detailActionWidth = 0.0;
+            if (inlinePhoneActions) {
+              final painter = TextPainter(
+                text: TextSpan(text: '查看详情', style: detailTextStyle),
+                textDirection: textDirection,
+                textScaler: textScaler,
+                locale: locale,
+              )..layout();
+              detailActionWidth = math.max(
+                44.0,
+                painter.width.ceilToDouble() + 16,
+              );
+              painter.dispose();
+            }
             // Color animation frames reuse this layout measurement.
             var playLabelHeight = 0.0;
-            if (!wide && (shortPhone || large || constraints.maxWidth < 320)) {
+            if (!wide) {
+              // FilledButton.icon reduces its gap from 8 to 4 as text scales.
+              final iconGap =
+                  8 - 4 * (textScaler.scale(14) / 14 - 1).clamp(0.0, 1.0);
               final labelWidth = math.max(
                 1.0,
-                constraints.maxWidth - 32 - (large ? 40 : 48) - 29,
+                constraints.maxWidth -
+                    32 -
+                    (inlinePhoneActions ? detailActionWidth + 16 : 0) -
+                    (large ? 40 : 48) -
+                    21 -
+                    iconGap,
               );
               for (final label in {
                 playAction.label,
@@ -786,9 +816,9 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                     text: label,
                     style: theme.textTheme.labelLarge,
                   ),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                  locale: Localizations.maybeLocaleOf(context),
+                  textDirection: textDirection,
+                  textScaler: textScaler,
+                  locale: locale,
                 )..layout(maxWidth: labelWidth);
                 playLabelHeight = math.max(playLabelHeight, painter.height);
                 painter.dispose();
@@ -869,37 +899,34 @@ class _FeaturedStageState extends ConsumerState<_FeaturedStage>
                       foregroundColor: wide
                           ? Colors.white.withValues(alpha: .84)
                           : theme.colorScheme.onSurfaceVariant,
-                      textStyle: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w400,
-                      ),
+                      textStyle: detailTextStyle,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(44, 44),
                     ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('查看详情'),
-                        SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_rounded, size: 16),
-                      ],
-                    ),
+                    child: const Text('查看详情'),
                   ),
                 ];
-                final actions =
-                    !wide &&
-                        (large ||
-                            constraints.maxWidth < (shortPhone ? 280 : 320))
+                final actions = wide
+                    ? Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: actionButtons,
+                      )
+                    : large || constraints.maxWidth < 320
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: actionButtons,
                       )
-                    : Wrap(
-                        alignment: wide
-                            ? WrapAlignment.start
-                            : WrapAlignment.center,
-                        spacing: wide || shortPhone ? 8 : 16,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: actionButtons,
+                    : Row(
+                        children: [
+                          Expanded(child: actionButtons.first),
+                          const SizedBox(width: 16),
+                          SizedBox(
+                            width: detailActionWidth,
+                            child: actionButtons.last,
+                          ),
+                        ],
                       );
                 final tabs = Row(
                   mainAxisSize: MainAxisSize.min,

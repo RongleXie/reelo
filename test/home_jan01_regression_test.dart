@@ -273,6 +273,23 @@ void main() {
           );
           await tester.pumpAndSettle();
           final dock = find.byKey(const ValueKey('floating-dock-首页'));
+          final detailAction = find.widgetWithText(TextButton, '查看详情');
+          expect(tester.getSize(detailAction).height, greaterThanOrEqualTo(44));
+          if (scale == 1) {
+            for (final increasedScale in [1.1, 1.2, 1.35]) {
+              tester.platformDispatcher.textScaleFactorTestValue =
+                  increasedScale;
+              await tester.pumpAndSettle();
+              expect(find.text('查看详情'), findsOneWidget);
+              expect(
+                tester.getSize(detailAction).height,
+                greaterThanOrEqualTo(44),
+              );
+              expect(tester.takeException(), isNull);
+            }
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            await tester.pumpAndSettle();
+          }
           final continuation = find.text('继续第 2 集');
           final card = find
               .ancestor(of: continuation, matching: find.byType(InkWell))
@@ -305,6 +322,26 @@ void main() {
             tester.getSize(find.byType(CoverLight)).height,
             closeTo(initialStageHeight, .01),
           );
+          for (final candidate in source.works.skip(2)) {
+            await tester.ensureVisible(find.byTooltip(candidate.title));
+            await tester.tap(find.byTooltip(candidate.title));
+            await tester.pumpAndSettle();
+            expect(
+              tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
+              candidate.id,
+            );
+            expect(
+              tester.getSize(find.byType(CoverLight)).height,
+              closeTo(initialStageHeight, .01),
+            );
+          }
+          await tester.ensureVisible(find.byTooltip(source.works[1].title));
+          await tester.tap(find.byTooltip(source.works[1].title));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getSize(find.byType(CoverLight)).height,
+            closeTo(initialStageHeight, .01),
+          );
           final scroll = find
               .descendant(
                 of: find.byType(HomePage),
@@ -327,14 +364,13 @@ void main() {
           await tester.tap(lastAction);
           await tester.pumpAndSettle();
           expect(
-            container
-                .read(routerProvider)
-                .routeInformationProvider
-                .value
-                .uri
-                .path,
+            container.read(routerProvider).state.uri.path,
             '/detail/${lastWork.id}',
           );
+          final detail = tester.widget<DetailPage>(find.byType(DetailPage));
+          expect(detail.workId, lastWork.id);
+          expect(detail.preview, same(lastWork));
+          expect(detail.poster?.work, same(lastWork));
           container.read(routerProvider).pop();
           await tester.pumpAndSettle();
           await tester.ensureVisible(card);
@@ -347,14 +383,13 @@ void main() {
           await tester.tap(card);
           await tester.pumpAndSettle();
           expect(
-            container
-                .read(routerProvider)
-                .routeInformationProvider
-                .value
-                .uri
-                .path,
+            container.read(routerProvider).state.uri.path,
             '/play/${works.last.id}/${works.last.episodes[1].id}',
           );
+          final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
+          expect(player.workId, works.last.id);
+          expect(player.episodeId, works.last.episodes[1].id);
+          expect(player.preview, same(works.last));
           expect(tester.takeException(), isNull);
         },
       );
