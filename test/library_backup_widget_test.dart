@@ -122,6 +122,7 @@ void main() {
         if (call.method.startsWith('Clipboard.')) {
           clipboardCalls.add(call.method);
         }
+        // EditableText probes availability when its state is initialized.
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
         return null;
       });
@@ -143,11 +144,10 @@ void main() {
       // The launching tile stays busy until this dialog closes.
       await _pumpDialogTransition(tester);
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(clipboardCalls, isEmpty);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       final code = _backupCode();
       await tester.enterText(find.byType(TextField), code);
       await _pumpDialogTransition(tester);
-      expect(clipboardCalls, isNotEmpty);
       expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       store.conflict = true;
       store.data = {
@@ -225,10 +225,12 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(LibraryBackupTile));
+      expect(clipboardCalls.length, callsBeforeRecovery);
       await tester.tap(find.text('完整备份与恢复'));
       await _pumpDialogTransition(tester);
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(clipboardCalls.length, callsBeforeRecovery);
+      // Reopening creates another EditableText and may probe availability.
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       expect(find.text('覆盖本机片库？'), findsNothing);

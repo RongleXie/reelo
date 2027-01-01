@@ -183,6 +183,7 @@ void main() {
         if (call.method.startsWith('Clipboard.')) {
           clipboardCalls.add(call.method);
         }
+        // EditableText probes availability when its state is initialized.
         if (call.method == 'Clipboard.hasStrings') return {'value': false};
         return null;
       });
@@ -202,13 +203,12 @@ void main() {
       await tester.ensureVisible(find.byType(LibraryTransferTile));
       await tester.tap(find.text('手动同步片库'));
       await tester.pumpAndSettle();
-      expect(clipboardCalls, isEmpty);
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       await tester.tap(find.text('预览合并'));
       await tester.pumpAndSettle();
       expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
-      expect(clipboardCalls, isNotEmpty);
       expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       final merge = find.widgetWithText(FilledButton, '合并片库');
       expect(tester.widget<FilledButton>(merge).onPressed, isNotNull);
@@ -283,9 +283,11 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byType(LibraryTransferTile));
+      expect(clipboardCalls.length, callsBeforeRecovery);
       await tester.tap(find.text('手动同步片库'));
       await tester.pumpAndSettle();
-      expect(clipboardCalls.length, callsBeforeRecovery);
+      // Reopening creates another EditableText and may probe availability.
+      expect(clipboardCalls, everyElement('Clipboard.hasStrings'));
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
       await tester.tap(find.text('预览合并'));
