@@ -81,7 +81,6 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
     setState(() => _busy = true);
     try {
       await library.retryHydration();
-      container.invalidate(libraryHydrationProvider);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       setState(() {
         _needsReload = false;
@@ -92,6 +91,7 @@ class _BackupDialogState extends ConsumerState<_BackupDialog> {
         setState(() => _message = '片库读取失败，请重新读取后重试');
       }
     } finally {
+      container.invalidate(libraryHydrationProvider);
       if (mounted) setState(() => _busy = false);
     }
   }

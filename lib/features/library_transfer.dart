@@ -93,7 +93,6 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
     setState(() => _clipboardBusy = true);
     try {
       await library.retryHydration();
-      container.invalidate(libraryHydrationProvider);
       if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       setState(() {
         _needsReload = false;
@@ -104,6 +103,7 @@ class _TransferDialogState extends ConsumerState<_TransferDialog> {
         setState(() => _message = '片库读取失败，请重新读取后重试');
       }
     } finally {
+      container.invalidate(libraryHydrationProvider);
       if (mounted) setState(() => _clipboardBusy = false);
     }
   }

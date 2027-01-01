@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:reelo/app.dart';
 import 'package:reelo/core/providers.dart';
+import 'package:reelo/data/catalog_repository.dart';
 import 'package:reelo/data/library_repository.dart';
 import 'package:reelo/data/library_transfer.dart';
 import 'package:reelo/data/local_state_store.dart';
@@ -153,6 +155,146 @@ void main() {
   final newer = _snapshot(2, 'newnewnew', _id);
   final code = LibraryTransfer.encode(newer);
   final transfer = LibraryTransfer.decode(code);
+
+  for (final completion in [
+    'failure before close',
+    'failure after close',
+    'success after close',
+  ]) {
+    testWidgets('sync reread synchronizes shell on $completion', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = _MemoryStore();
+      final container = ProviderContainer(
+        overrides: [
+          catalogRepositoryProvider.overrideWithValue(DemoCatalogRepository()),
+          libraryProvider.overrideWith(() => LibraryController(store: store)),
+        ],
+      );
+      addTearDown(container.dispose);
+      var clipboardCalls = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method.startsWith('Clipboard.')) clipboardCalls++;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ReeloApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await container.read(libraryHydrationProvider.future), isFalse);
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(LibraryTransferTile));
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), code);
+      await tester.pump();
+      await tester.tap(find.text('预览合并'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+      final merge = find.widgetWithText(FilledButton, '合并片库');
+      expect(tester.widget<FilledButton>(merge).onPressed, isNotNull);
+      store.conflict = true;
+      store.data = {
+        'schemaVersion': 1,
+        'favoriteWorkIds': ['summer-letter'],
+      };
+      await tester.tap(merge);
+      await tester.pumpAndSettle();
+      expect(find.text('其他标签页已更新片库，请重新读取后重做操作。'), findsOneWidget);
+      final writes = store.writes;
+      final late = completion != 'failure before close';
+      final fails = completion != 'success after close';
+      store.failRead = fails;
+      if (late) store.pendingRead = Completer<void>();
+      final reload = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('重新读取'),
+      );
+      await tester.ensureVisible(reload);
+      await tester.tap(reload);
+      await tester.pump();
+      if (late) {
+        expect(find.text('正在读取'), findsOneWidget);
+      }
+      if (!late) {
+        await tester.pumpAndSettle();
+        expect(find.text('片库读取失败，请重新读取后重试'), findsOneWidget);
+        expect(tester.widget<FilledButton>(merge).onPressed, isNull);
+        expect(find.text('确认合并'), findsOneWidget);
+        expect(find.textContaining('新增 1 部收藏'), findsOneWidget);
+      }
+      await tester.tap(find.text('取消'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.text('片库'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      if (late) store.pendingRead!.complete();
+      await tester.pumpAndSettle();
+      const readFailure = '本地观看数据暂时无法读取。重试成功前，收藏和进度无法保存。';
+      expect(
+        container.read(libraryProvider.notifier).hasStorageConflict,
+        isFalse,
+      );
+      expect(find.text(readFailure), fails ? findsOneWidget : findsNothing);
+      expect(container.read(libraryHydrationProvider).hasError, fails);
+      if (fails) {
+        final retry = find.widgetWithText(TextButton, '重试');
+        expect(retry, findsOneWidget);
+        expect(tester.widget<TextButton>(retry).onPressed, isNotNull);
+        expect(find.semantics.byLabel('重试'), findsOneWidget);
+        store.failRead = false;
+        store.conflict = false;
+        await tester.tap(retry);
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(readFailure), findsNothing);
+      expect(container.read(libraryHydrationProvider).asData?.value, isFalse);
+      expect(container.read(libraryProvider).favoriteWorkIds, {
+        'summer-letter',
+      });
+      expect(store.data?['favoriteWorkIds'], ['summer-letter']);
+      expect(store.writes, writes);
+      expect(clipboardCalls, 0);
+      expect(tester.takeException(), isNull);
+      store.conflict = false;
+      await tester.tap(find.text('我的'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(LibraryTransferTile));
+      await tester.tap(find.text('手动同步片库'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), code);
+      await tester.pump();
+      await tester.tap(find.text('预览合并'));
+      await tester.pumpAndSettle();
+      expect(find.text('确认合并'), findsOneWidget);
+      expect(tester.widget<FilledButton>(merge).onPressed, isNotNull);
+      expect(store.writes, writes);
+      await tester.tap(merge);
+      await tester.pumpAndSettle();
+      expect(store.writes, writes + 1);
+      expect(container.read(libraryProvider).favoriteWorkIds, {
+        'summer-letter',
+        _id,
+      });
+      expect(clipboardCalls, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'late clipboard completion cannot announce sync success in a newer dialog',
