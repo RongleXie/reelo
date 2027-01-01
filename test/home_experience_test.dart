@@ -369,6 +369,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 90));
     expect(_detailOpacity(tester, '夏风有信'), 0);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
+    // Lower copy stays visible until the flight's final .12 on narrow phones.
+    expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
+    expect(
+      tester
+          .widgetList<ColoredBox>(
+            find.ancestor(of: detail, matching: find.byType(ColoredBox)),
+          )
+          .any((surface) => surface.color.a == 1),
+      isTrue,
+    );
+    expect(find.text('倒序').hitTestable(), findsNothing);
+    expect(play.hitTestable(), findsNothing);
+    await tester.pump(const Duration(milliseconds: 70));
     expect(
       tester.widget<Opacity>(synopsis.first).opacity,
       inExclusiveRange(0, 1),
@@ -377,6 +390,11 @@ void main() {
     expect(play.hitTestable(), findsNothing);
     await tester.pumpAndSettle();
     expect(tester.getRect(poster), source);
+    expect(detail, findsNothing);
+    expect(
+      find.byKey(const ValueKey('floating-dock-首页')).hitTestable(),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

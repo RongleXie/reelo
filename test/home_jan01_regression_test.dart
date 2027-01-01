@@ -210,8 +210,30 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           final works = await DemoCatalogRepository().featured();
+          final first = works.first;
+          final savedFeature = Work(
+            id: first.id,
+            title: first.title,
+            tagline: first.tagline,
+            description: first.description,
+            genres: first.genres,
+            episodes: [
+              Episode(
+                id: first.episodes[1].id,
+                workId: first.id,
+                number: 99999,
+                title: first.episodes[1].title,
+                duration: first.episodes[1].duration,
+                assetId: first.episodes[1].assetId,
+              ),
+            ],
+            posterColors: first.posterColors,
+            accentColor: first.accentColor,
+            badge: first.badge,
+            posterAsset: first.posterAsset,
+          );
           final source = _CachedCatalog([
-            works.first,
+            savedFeature,
             const Work(
               id: 'long-feature',
               title: '雨夜之后我们终于等到那封迟来的回信',
@@ -227,6 +249,14 @@ void main() {
             works.last,
           ]);
           final container = await _container(tester, source);
+          await container
+              .read(libraryProvider.notifier)
+              .saveProgress(
+                workId: savedFeature.id,
+                episodeId: savedFeature.episodes.single.id,
+                position: const Duration(seconds: 21),
+                duration: const Duration(seconds: 45),
+              );
           await container
               .read(libraryProvider.notifier)
               .saveProgress(
@@ -260,12 +290,20 @@ void main() {
           expect(poster.width / poster.height, closeTo(2 / 3, .001));
           final primary = find.bySubtype<FilledButton>().first;
           expect(tester.getSize(primary).height, greaterThanOrEqualTo(44));
+          expect(find.text('续看第 99999 集'), findsOneWidget);
+          final initialStageHeight = tester
+              .getSize(find.byType(CoverLight))
+              .height;
           await tester.ensureVisible(find.byTooltip(source.works[1].title));
           await tester.tap(find.byTooltip(source.works[1].title));
           await tester.pumpAndSettle();
           expect(
             tester.widget<CoverLight>(find.byType(CoverLight)).work.id,
             source.works[1].id,
+          );
+          expect(
+            tester.getSize(find.byType(CoverLight)).height,
+            closeTo(initialStageHeight, .01),
           );
           final scroll = find
               .descendant(
@@ -276,17 +314,29 @@ void main() {
           final position = tester.state<ScrollableState>(scroll).position;
           position.jumpTo(position.maxScrollExtent);
           await tester.pumpAndSettle();
-          final lastPoster = find
-              .descendant(
-                of: find.byType(HomePage),
-                matching: find.byType(PosterArtwork),
-              )
-              .last;
+          final lastCard = find.byType(PosterCard).first;
+          final lastWork = tester.widget<PosterCard>(lastCard).work;
+          final lastAction = find
+              .descendant(of: lastCard, matching: find.byType(InkWell))
+              .first;
           expect(
-            tester.getRect(lastPoster).bottom,
+            tester.getRect(lastAction).bottom,
             lessThan(tester.getRect(dock).top),
           );
-          expect(lastPoster.hitTestable(), findsOneWidget);
+          expect(lastAction.hitTestable(), findsOneWidget);
+          await tester.tap(lastAction);
+          await tester.pumpAndSettle();
+          expect(
+            container
+                .read(routerProvider)
+                .routeInformationProvider
+                .value
+                .uri
+                .path,
+            '/detail/${lastWork.id}',
+          );
+          container.read(routerProvider).pop();
+          await tester.pumpAndSettle();
           await tester.ensureVisible(card);
           await tester.pumpAndSettle();
           expect(
