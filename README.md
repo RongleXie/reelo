@@ -48,7 +48,7 @@ python -B tool/reelo_hap.py --verify-report build/actions/RUN_ID/reelo-ohos-unsi
 
 ## 私有仓库开发签名
 
-签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已注册 `.github/workflows/sign-reelo.yml`，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。2026 年 12 月的 Runner 额度失败保留为历史记录。本轮在候选复审后执行已授权签名，实际结果见本地交付记录 `.tmp/jan01-signing-delivery.json`。
+签名仓库的工作流模板见 [.github/workflow-templates/reelo-signing.example.yml](.github/workflow-templates/reelo-signing.example.yml)。私有仓库已注册 `.github/workflows/sign-reelo.yml`，触发方式使用 `repository_dispatch`，载荷包含公开运行编号、提交和未签名 HAP 摘要。2026 年 12 月的 Runner 额度失败保留为历史记录。本轮已完成候选复审、签名和独立验签，实际结果见本地交付记录 `.tmp/jan02-visual-continuity/signed-delivery.json`。
 
 签名流程依次下载公开制品，校验摘要和来源清单，恢复开发签名材料，调用私有签名仓库固定的 `sign_hap_private.py` 和 `hap-sign-tool.jar` 本地签名模式生成开发签名 HAP，再独立验签并上传签名制品。签名步骤不执行公开仓库检出的脚本。签名材料继续使用现有 `REELO_DEVELOPMENT_SIGNING` Secret 载荷结构，包含开发证书、Profile、密钥库和 DevEco 物料文件。材料只保存在私有签名仓库的 Secret 中，禁止提交到 Git、日志或制品。
 
@@ -91,7 +91,21 @@ Web 预览通过本机代理加载真实目录和封面，片库以现有 schema
 
 下述 `build/actions/`、`.tmp/`、`.trellis/` 及功能清单链接指向维护者本地交付记录，位于 Git 忽略目录或文件中。
 
-### 当前验证快照 · 2027-01-01 · 16a13c0
+### 当前验证快照 · 2027-01-02 · abae43d
+
+应用 `abae43d7bf3a447200ea51fbcdcdf864836b09e4`，版本 `0.1.1+3`。常规 `53233485342` 与诊断/Web `53233543519` 均成功，各通过 366 项 Flutter、27 项打包、46 文件格式、静态分析和 9 项媒体及 9 项美术摘要检查，诊断另通过 81 项播放器回归。两轮各 16 组元信息几何最大位移为 0，HAP/Web 来源、归档及代码摘要已核对。
+
+本轮完成暖返回续看卡首帧闪灰、详情主按钮显现过慢及中断返回末段内容空白三项修复。返回与进场专项为 4 场景、156 帧、108 条断言，全部通过。原 13 阶段浏览器矩阵及 6 场景实钟底栏均通过，后者为 30 帧、66 条断言。
+
+反向末段保留起始透明度 20% 为本轮自主视觉取舍。Web 使用固定公开 fixture、模拟播放器、DPR 1 和 1× 字号。主会话目视 13 份图像，其中 2 份旧候选图、8 张新候选原尺寸图和 3 张配对缩图板。981 份浏览器证据已冻结，包含 871 份 PNG 图像及配对、时间线图。
+
+源码及完整证据独立复审均为 APPROVE、0 findings，累计复核 9 份源码、4 份辅助脚本及 56 份证据文件。标准签名 `53235430976` 与诊断签名 `53235489206` 均成功，成对 HAP 已通过 SDK 独立验签并发布到 `build/ohos/hap/`。 [完整复审回执](.tmp/jan02-visual-continuity-check-r4-evidence.json)
+
+功能台账保持 63 项已验证、1 项已实现、13 项待验收、1 项部分完成。后续依次处理短标题详情共同容量留白、浏览器实际 2× 字号与设备验收。真机视觉、触控、帧节奏、原生纹理及音画、40 轮往返、100 次切集、覆盖升级和平板、电视、二合一、双设备验收仍待对应环境，长期目标保持 blocked。
+
+[连续性回归](build/actions/53233543519/jan02-continuity/summary.json) · [浏览器执行](build/actions/53233543519/next-batch-web/execution-20270102T022240Z.json) · [目视范围](build/actions/53233543519/visual-review.md) · [证据冻结](build/actions/53233543519/jan02-evidence-freeze.json) · [签名交付](.tmp/jan02-visual-continuity/signed-delivery.json)
+
+### 历史验证快照 · 2027-01-01 · 16a13c0
 
 应用 `16a13c0d3a4ac544fb396a1433857788a2c5cd76`，版本 `0.1.1+3`。常规 `53158977087` 与诊断/Web `53159116918` 均成功，各通过 355 项 Flutter、27 项打包、46 文件格式、静态分析和 9+9 素材摘要检查，诊断额外通过 81 项播放器回归。HAP/Web 来源、归档、工具链和代码摘要已核对，每轮 16 组几何最大偏移为 0，两份签名输入预检通过。
 
