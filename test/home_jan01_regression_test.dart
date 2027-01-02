@@ -167,10 +167,15 @@ void main() {
             expect(player.episodeId, episode.id);
           } else {
             expect(router.state.uri.path, '/detail/${work.id}');
-            expect(
-              tester.widget<DetailPage>(find.byType(DetailPage)).workId,
-              work.id,
-            );
+            // HeroController measures a newly pushed PageRoute offstage for
+            // one frame, then restores it from its post-frame callback.
+            final mountedDetail = find.byType(DetailPage, skipOffstage: false);
+            expect(mountedDetail, findsOneWidget);
+            expect(tester.widget<DetailPage>(mountedDetail).workId, work.id);
+            expect(source.detail!.isCompleted, isFalse);
+            await tester.pump();
+            expect(find.byType(DetailPage), findsOneWidget);
+            expect(source.detail!.isCompleted, isFalse);
           }
           source.detail!.complete(work);
           await tester.pumpAndSettle();

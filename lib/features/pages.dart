@@ -2381,16 +2381,21 @@ class _DetailRevealState extends State<_DetailReveal> {
         final moving = !flight.isCompleted;
         var opacity = reveal.transform(flight.value);
         final reverseEnd = widget.reverseEnd;
-        if (flight.status == AnimationStatus.reverse && reverseEnd != null) {
+        if (reverseEnd != null &&
+            (flight.status == AnimationStatus.reverse ||
+                (flight.status == AnimationStatus.dismissed &&
+                    _reverseOpacity != null))) {
           final exit = Interval(0, reverseEnd);
           // Preserve the partially revealed frame when entry is interrupted.
           _reverseOpacity ??= opacity;
           _reverseProgress ??= exit.transform(widget.route.value);
+          // Safe lower content remains readable through the exact endpoint
+          // and dismissed overlay cleanup, independently of frame cadence.
           opacity = _reverseProgress == 0
-              ? 0
+              ? _reverseOpacity!
               : _reverseOpacity! *
                     (exit.transform(widget.route.value) / _reverseProgress!)
-                        .clamp(0.0, 1.0);
+                        .clamp(.2, 1.0);
         } else {
           _reverseOpacity = null;
           _reverseProgress = null;
