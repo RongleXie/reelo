@@ -76,7 +76,7 @@ class _CachedCatalog extends DemoCatalogRepository
 }
 
 class _SavedCatalog extends _CachedCatalog implements CachedWorkCatalog {
-  _SavedCatalog(List<Work> works) : super(works, warm: true);
+  _SavedCatalog(super.works) : super(warm: true);
 
   final resolved = <String, Work>{};
   Completer<Work?>? detail;
