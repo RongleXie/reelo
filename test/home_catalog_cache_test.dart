@@ -36,6 +36,57 @@ void main() {
   tearDown(() async => server.close(force: true));
 
   test(
+    'resolved work snapshot excludes previews, expires and preserves demo fallback',
+    () async {
+      final previews = await source.featured();
+      expect(source.cachedWork(previews.first.id), isNull);
+      final demo = source.cachedWork('summer-letter');
+      expect(demo?.episodes[1].id, 'summer-letter-02');
+      respond = (_) =>
+          File('test/fixtures/detail-public-fixture.html').readAsString();
+      const id = 'hg:7712756416481610777';
+      final work = await source.findWork(id);
+      expect(source.cachedWork(id), same(work));
+      expect(work!.episodes, isNotEmpty);
+      expect(HongguoCatalogRepository().cachedWork(id), isNull);
+      clock = clock.add(const Duration(minutes: 3));
+      expect(source.cachedWork(id), isNull);
+    },
+  );
+
+  test(
+    'work refresh invalidates immediately and isolates older pending details',
+    () async {
+      const id = 'hg:7712756416481610777';
+      final detail = await File(
+        'test/fixtures/detail-public-fixture.html',
+      ).readAsString();
+      respond = (_) => detail;
+      await source.findWork(id);
+      final started = Completer<void>();
+      final response = Completer<String>();
+      var requests = 0;
+      respond = (_) {
+        if (requests++ == 0) {
+          started.complete();
+          return response.future;
+        }
+        return '<html>unavailable</html>';
+      };
+      final old = source.refreshWork(id);
+      expect(source.cachedWork(id), isNull);
+      await started.future;
+      await expectLater(source.refreshWork(id), throwsFormatException);
+      response.complete(detail);
+      await old;
+      expect(source.cachedWork(id), isNull);
+      respond = (_) => detail;
+      final fresh = await source.refreshWork(id);
+      expect(source.cachedWork(id), same(fresh));
+    },
+  );
+
+  test(
     'featured seed uses the existing ten minute cache and source identity',
     () async {
       expect(source.cachedFeatured, isNull);

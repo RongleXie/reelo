@@ -32,7 +32,7 @@ class PosterPreview {
   // Continue the featured poster's light from the first detail frame.
   final Color? featuredTint;
   // Capture the poster after layout and scrolling, without retaining its context.
-  final ({Size viewport, double right})? sourceEdge;
+  final ({Size viewport, double right, double bottom})? sourceEdge;
 
   Object get tag => scope == null ? 'poster-${work.id}' : (scope, work.id);
 
@@ -46,6 +46,7 @@ class PosterPreview {
             sourceEdge: (
               viewport: MediaQuery.sizeOf(context),
               right: box.localToGlobal(box.size.topRight(Offset.zero)).dx,
+              bottom: box.localToGlobal(box.size.bottomRight(Offset.zero)).dy,
             ),
           )
         : this;

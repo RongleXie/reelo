@@ -16,7 +16,8 @@ class HongguoSourceAdapter
         PaginatedCatalogRepository,
         SearchableCatalogPages,
         RefreshableCatalog,
-        CachedFeaturedCatalog {
+        CachedFeaturedCatalog,
+        CachedWorkCatalog {
   HongguoSourceAdapter({HongguoCatalogRepository? repository})
     : _repository = repository ?? HongguoCatalogRepository();
 
@@ -61,6 +62,10 @@ class HongguoSourceAdapter
   @override
   Future<Work?> refreshWork(String workId) =>
       _repository.refreshWork(canonicalId(workId));
+
+  @override
+  Work? cachedWork(String workId) =>
+      _repository.cachedWork(canonicalId(workId));
 
   @override
   Future<Work?> findWork(String workId) =>

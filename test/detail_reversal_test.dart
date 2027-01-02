@@ -68,7 +68,7 @@ void main() {
         expect(find.byType(DetailPage), findsOneWidget);
         expect(find.text('片库'), findsNothing);
         for (final title in before.keys) {
-          expect(_sectionOpacity(tester, title), greaterThan(0));
+          expect(_sectionOpacity(tester, title), greaterThan(.15));
           expect(
             find.ancestor(
               of: find.text(title),
@@ -89,6 +89,12 @@ void main() {
           ),
           findsOneWidget,
         );
+        await tester.pump(const Duration(milliseconds: 32));
+        if (find.byType(DetailPage).evaluate().isNotEmpty) {
+          for (final title in before.keys) {
+            expect(_sectionOpacity(tester, title), greaterThan(.15));
+          }
+        }
         await tester.pumpAndSettle();
         expect(find.byType(DetailPage), findsNothing);
         await tester.tap(find.text('片库'));

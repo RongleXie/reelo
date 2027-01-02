@@ -48,7 +48,16 @@ abstract interface class CachedFeaturedCatalog {
   List<Work>? get cachedFeatured;
 }
 
+abstract interface class CachedWorkCatalog {
+  /// A valid resolved detail, never a directory preview.
+  Work? cachedWork(String workId);
+}
+
 extension CatalogCapabilities on CatalogRepository {
+  Work? cachedWork(String workId) => this is CachedWorkCatalog
+      ? (this as CachedWorkCatalog).cachedWork(workId)
+      : null;
+
   List<Work>? get cachedFeatured => this is CachedFeaturedCatalog
       ? (this as CachedFeaturedCatalog).cachedFeatured
       : null;
@@ -87,7 +96,7 @@ extension CatalogCapabilities on CatalogRepository {
       : Future.value(const <Work>[]);
 }
 
-class DemoCatalogRepository implements CatalogRepository {
+class DemoCatalogRepository implements CatalogRepository, CachedWorkCatalog {
   DemoCatalogRepository() : _works = _demoWorks;
 
   final List<Work> _works;
@@ -126,7 +135,10 @@ class DemoCatalogRepository implements CatalogRepository {
   }
 
   @override
-  Future<Work?> findWork(String workId) async {
+  Future<Work?> findWork(String workId) async => cachedWork(workId);
+
+  @override
+  Work? cachedWork(String workId) {
     for (final work in _works) {
       if (work.id == workId) return work;
     }

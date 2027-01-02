@@ -979,7 +979,8 @@ class _SavedWorks extends ConsumerStatefulWidget {
 class _SavedWorksState extends ConsumerState<_SavedWorks> {
   static const _pageSize = 12;
   int _visible = _pageSize;
-  final Map<String, Future<Work?>> _requests = {};
+  final _requests = <String, ({Future<Work?> future, Work? seed})>{};
+  CatalogRepository? _source;
 
   @override
   void didUpdateWidget(_SavedWorks oldWidget) {
@@ -993,13 +994,19 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
     }
   }
 
-  Future<Work?> _request(String id) => _requests.putIfAbsent(
-    id,
-    () => ref.read(catalogRepositoryProvider).findWork(id),
-  );
+  ({Future<Work?> future, Work? seed}) _request(String id) =>
+      _requests.putIfAbsent(id, () {
+        final source = ref.read(catalogRepositoryProvider);
+        return (future: source.findWork(id), seed: source.cachedWork(id));
+      });
 
   @override
   Widget build(BuildContext context) {
+    final source = ref.watch(catalogRepositoryProvider);
+    if (!identical(_source, source)) {
+      _source = source;
+      _requests.clear();
+    }
     if (widget.ids.isEmpty) {
       return ReeloEmptyState(
         icon: widget.history
@@ -1056,6 +1063,7 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
               : 16,
         );
         final cards = widget.ids.take(_visible).map((id) {
+          final request = _request(id);
           return SizedBox(
             key: ValueKey(id),
             width: width,
@@ -1064,9 +1072,12 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                 IgnorePointer(
                   ignoring: widget.checked != null,
                   child: FutureBuilder<Work?>(
-                    future: _request(id),
+                    key: ObjectKey(request.future),
+                    initialData: request.seed,
+                    future: request.future,
                     builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          !snapshot.hasData) {
                         return SizedBox(
                           height: widget.history ? 110 : width * 1.5 + 74,
                           child: const _SkeletonBlock(),
@@ -1077,7 +1088,10 @@ class _SavedWorksState extends ConsumerState<_SavedWorks> {
                         return _SavedWorkFailure(
                           history: widget.history,
                           onRetry: () => setState(() {
-                            _requests.remove(id);
+                            _requests[id] = (
+                              future: source.refreshWork(id),
+                              seed: null,
+                            );
                           }),
                         );
                       }
@@ -2131,12 +2145,13 @@ class _DetailPageState extends ConsumerState<DetailPage> {
     final synopsisStart = featured ? (viewport.width < 430 ? .12 : .48) : .88;
     final rowsStart = featured && !wide ? .12 : .68;
     // On a narrow feature flight the poster stays above these lower sections.
-    final lowerReverseEnd = featured && viewport.width < 430 ? .12 : null;
+    final lowerReverseEnd = featured && viewport.width < 430 ? .45 : null;
     Widget reveal(Widget child, double start, {double? reverseEnd}) {
       final flight = _posterFlight;
       if (poster == null || flight == null) return child;
       return _DetailReveal(
         flight: flight,
+        route: flight.parent,
         start: start,
         reverseEnd: reverseEnd,
         child: child,
@@ -2147,6 +2162,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
       builder: (context, constraints) {
         final edge = poster?.sourceEdge;
         var titleStart = headerStart;
+        var actionStart = headerStart;
         if (edge != null && edge.viewport == viewport && edge.right.isFinite) {
           // RectTween moves the right edge linearly in Hero progress. The
           // title is clear once the remaining travel fits inside the gap.
@@ -2154,6 +2170,19 @@ class _DetailPageState extends ConsumerState<DetailPage> {
               ReeloPage._sideInset(viewport.width) +
               _DetailCover.imageWidth(constraints.maxWidth);
           final travel = edge.right - landingRight;
+          if (featured && viewport.width < 430 && edge.bottom.isFinite) {
+            // Use minimum page padding, back target and cover spacing. SafeArea
+            // and taller copy only move the actions farther below the poster.
+            final landingBottom =
+                16 +
+                44 +
+                16 +
+                _DetailCover.imageWidth(constraints.maxWidth) * 1.5;
+            final verticalTravel = edge.bottom - landingBottom;
+            actionStart = verticalTravel <= 22
+                ? .12
+                : (1 - 22 / verticalTravel).clamp(.12, 1.0);
+          }
           titleStart = travel <= _DetailCover.gap
               ? .12
               : (1 - _DetailCover.gap / travel).clamp(.12, 1.0);
@@ -2174,7 +2203,7 @@ class _DetailPageState extends ConsumerState<DetailPage> {
           children: [
             reveal(cover, titleStart),
             const SizedBox(height: 22),
-            reveal(actions, headerStart),
+            reveal(actions, actionStart),
             reveal(synopsis, synopsisStart, reverseEnd: lowerReverseEnd),
           ],
         );
@@ -2320,12 +2349,14 @@ class _DetailPageState extends ConsumerState<DetailPage> {
 class _DetailReveal extends StatefulWidget {
   const _DetailReveal({
     required this.flight,
+    required this.route,
     required this.start,
     required this.child,
     this.reverseEnd,
   });
 
   final Animation<double> flight;
+  final Animation<double> route;
   final double start;
   final double? reverseEnd;
   final Widget child;
@@ -2354,14 +2385,12 @@ class _DetailRevealState extends State<_DetailReveal> {
           final exit = Interval(0, reverseEnd);
           // Preserve the partially revealed frame when entry is interrupted.
           _reverseOpacity ??= opacity;
-          _reverseProgress ??= exit.transform(flight.value);
+          _reverseProgress ??= exit.transform(widget.route.value);
           opacity = _reverseProgress == 0
               ? 0
               : _reverseOpacity! *
-                    (exit.transform(flight.value) / _reverseProgress!).clamp(
-                      0.0,
-                      1.0,
-                    );
+                    (exit.transform(widget.route.value) / _reverseProgress!)
+                        .clamp(0.0, 1.0);
         } else {
           _reverseOpacity = null;
           _reverseProgress = null;

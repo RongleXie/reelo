@@ -18,7 +18,8 @@ class HongguoCatalogRepository
         PaginatedCatalogRepository,
         SearchableCatalogPages,
         RefreshableCatalog,
-        CachedFeaturedCatalog {
+        CachedFeaturedCatalog,
+        CachedWorkCatalog {
   HongguoCatalogRepository({String? webProxy, DateTime Function()? now})
     : _proxy = webProxy ?? const String.fromEnvironment('REELO_SOURCE_PROXY'),
       _now = now ?? DateTime.now;
@@ -145,9 +146,24 @@ class HongguoCatalogRepository
   }
 
   @override
+  Work? cachedWork(String workId) {
+    if (!workId.startsWith('hg:')) {
+      return DemoCatalogRepository().cachedWork(workId);
+    }
+    final cached = _details[workId.substring(3)];
+    return cached != null && cached.expires.isAfter(_now())
+        ? cached.work
+        : null;
+  }
+
+  @override
   Future<Work?> refreshWork(String workId) {
     if (_preparation?.key.startsWith('$workId:') == true) cancelPreparation();
-    if (workId.startsWith('hg:')) _details.remove(workId.substring(3));
+    if (workId.startsWith('hg:')) {
+      final id = workId.substring(3);
+      _details.remove(id);
+      _pendingDetails.remove(id);
+    }
     return findWork(workId);
   }
 
@@ -164,14 +180,16 @@ class HongguoCatalogRepository
     _pendingDetails[id] = request;
     try {
       final work = await request;
-      _details[id] = (
-        work: work,
-        expires: _now().add(const Duration(minutes: 3)),
-      );
-      if (_details.length > 150) _details.remove(_details.keys.first);
+      if (identical(_pendingDetails[id], request)) {
+        _details[id] = (
+          work: work,
+          expires: _now().add(const Duration(minutes: 3)),
+        );
+        if (_details.length > 150) _details.remove(_details.keys.first);
+      }
       return work;
     } finally {
-      _pendingDetails.remove(id);
+      if (identical(_pendingDetails[id], request)) _pendingDetails.remove(id);
     }
   }
 

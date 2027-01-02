@@ -75,7 +75,174 @@ class _CachedCatalog extends DemoCatalogRepository
   Future<Work?> refreshWork(String workId) => findWork(workId);
 }
 
+class _SavedCatalog extends _CachedCatalog implements CachedWorkCatalog {
+  _SavedCatalog(List<Work> works) : super(works, warm: true);
+
+  final resolved = <String, Work>{};
+  Completer<Work?>? detail;
+  int refreshes = 0;
+
+  @override
+  Work? cachedWork(String workId) => resolved[workId];
+
+  @override
+  Future<Work?> findWork(String workId) async =>
+      detail == null ? resolved[workId] : await detail!.future;
+
+  @override
+  Future<Work?> refreshWork(String workId) {
+    refreshes++;
+    resolved.remove(workId);
+    return findWork(workId);
+  }
+}
+
 void main() {
+  for (final width in [320.0, 390.0]) {
+    for (final available in [true, false]) {
+      testWidgets(
+        'warm tab return paints saved identity before async completion: $width / $available',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 700);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final works = await DemoCatalogRepository().featured();
+          final work = works.last;
+          final episode = work.episodes[1];
+          final source = _SavedCatalog(works)..resolved[work.id] = work;
+          final container = await _container(tester, source);
+          await container
+              .read(libraryProvider.notifier)
+              .saveProgress(
+                workId: work.id,
+                episodeId: available ? episode.id : 'removed-episode',
+                position: const Duration(seconds: 21),
+                duration: const Duration(seconds: 45),
+              );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: const ReeloApp(),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final router = container.read(routerProvider);
+          await tester.tap(find.byKey(const ValueKey('floating-dock-片库')));
+          await tester.pumpAndSettle();
+          source.detail = Completer<Work?>();
+          await tester.tap(find.byKey(const ValueKey('floating-dock-首页')));
+          await tester.pump();
+          final label = available ? '继续第 2 集' : '原集已失效，重新选集';
+          for (final delta in [
+            Duration.zero,
+            const Duration(milliseconds: 16),
+            const Duration(milliseconds: 16),
+            const Duration(milliseconds: 32),
+          ]) {
+            await tester.pump(delta);
+            expect(find.text(label), findsOneWidget);
+            final card = find
+                .ancestor(of: find.text(label), matching: find.byType(InkWell))
+                .first;
+            expect(
+              tester
+                  .widget<PosterArtwork>(
+                    find.descendant(
+                      of: card,
+                      matching: find.byType(PosterArtwork),
+                    ),
+                  )
+                  .work,
+              same(work),
+            );
+          }
+          await tester.ensureVisible(find.text(label));
+          await tester.tap(find.text(label));
+          await tester.pump();
+          if (available) {
+            expect(router.state.uri.path, '/play/${work.id}/${episode.id}');
+            final player = tester.widget<PlayerPage>(find.byType(PlayerPage));
+            expect(player.workId, work.id);
+            expect(player.episodeId, episode.id);
+          } else {
+            expect(router.state.uri.path, '/detail/${work.id}');
+            expect(
+              tester.widget<DetailPage>(find.byType(DetailPage)).workId,
+              work.id,
+            );
+          }
+          source.detail!.complete(work);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'saved first frame rejects invalidated cache, old source and late results, then retries fresh',
+    (tester) async {
+      final works = await DemoCatalogRepository().featured();
+      final work = works.last;
+      final source = _SavedCatalog(works)..resolved[work.id] = work;
+      final container = await _container(tester, source);
+      await container
+          .read(libraryProvider.notifier)
+          .saveProgress(
+            workId: work.id,
+            episodeId: work.episodes[1].id,
+            position: const Duration(seconds: 21),
+            duration: const Duration(seconds: 45),
+          );
+      await tester.pumpWidget(_home(container));
+      await tester.pumpAndSettle();
+      expect(find.text('继续第 2 集'), findsOneWidget);
+      await tester.pumpWidget(_home(container, visible: false));
+      source.resolved.clear();
+      final old = source.detail = Completer<Work?>();
+      await tester.pumpWidget(_home(container));
+      expect(find.text('继续第 2 集'), findsNothing);
+      final replacement = _SavedCatalog(works)..detail = Completer<Work?>();
+      container.updateOverrides([
+        catalogRepositoryProvider.overrideWithValue(replacement),
+        playerBackendProvider.overrideWithValue(FakePlayerBackend()),
+      ]);
+      await tester.pump();
+      old.complete(work);
+      await tester.pump();
+      expect(find.text('继续第 2 集'), findsNothing);
+      replacement.detail!.complete(null);
+      await tester.pumpAndSettle();
+      expect(find.text('继续第 2 集'), findsNothing);
+      final fresh = replacement.detail = Completer<Work?>();
+      await tester.ensureVisible(find.text('重试'));
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      expect(replacement.refreshes, 1);
+      expect(find.text('继续第 2 集'), findsNothing);
+      fresh.completeError(StateError('failed detail'));
+      await tester.pumpAndSettle();
+      expect(find.text('继续第 2 集'), findsNothing);
+      final retry = replacement.detail = Completer<Work?>();
+      await tester.ensureVisible(find.text('重试'));
+      await tester.tap(find.text('重试'));
+      await tester.pump();
+      expect(replacement.refreshes, 2);
+      replacement.resolved[work.id] = work;
+      retry.complete(work);
+      await tester.pumpAndSettle();
+      expect(find.text('继续第 2 集'), findsOneWidget);
+      await tester.pumpWidget(_home(container, visible: false));
+      replacement.detail = Completer<Work?>();
+      await tester.pumpWidget(_home(container));
+      expect(find.text('继续第 2 集'), findsOneWidget);
+      replacement.detail!.complete(work);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('warm home paints its catalog on the first remounted frame', (
     tester,
   ) async {

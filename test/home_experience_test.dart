@@ -69,6 +69,56 @@ double _detailOpacity(WidgetTester tester, String label) {
 }
 
 void main() {
+  for (final width in [320.0, 390.0]) {
+    for (final reduced in [false, true]) {
+      testWidgets(
+        'light featured actions are readable at 176ms: $width / $reduced',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reduced);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          final container = await _openHome(
+            tester,
+            size: Size(width, width == 320 ? 700 : 844),
+          );
+          await container
+              .read(libraryProvider.notifier)
+              .setAppearance(lightTheme: true);
+          await tester.pumpAndSettle();
+          final source = tester.getRect(
+            find.byKey(const ValueKey('summer-letter-mobile')),
+          );
+          await tester.tap(find.text('查看详情'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 176));
+          expect(_detailOpacity(tester, '开始观看'), greaterThanOrEqualTo(.7));
+          final detail = find.byType(DetailPage);
+          final preview = tester.widget<DetailPage>(detail).poster!;
+          expect(preview.sourceEdge!.bottom, closeTo(source.bottom, .001));
+          final hero = find.descendant(
+            of: detail,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Hero && widget.tag == 'poster-summer-letter',
+            ),
+          );
+          final landed = tester.getRect(hero);
+          final animation = ModalRoute.of(tester.element(detail))!.animation!;
+          final progress = Curves.fastOutSlowIn.transform(animation.value);
+          final bottom =
+              source.bottom + (landed.bottom - source.bottom) * progress;
+          expect(bottom, lessThan(tester.getTopLeft(find.text('开始观看')).dy));
+          if (!reduced) expect(find.text('开始观看').hitTestable(), findsNothing);
+          await tester.pumpAndSettle();
+          expect(find.text('开始观看').hitTestable(), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets('mobile feature keeps large text below the poster', (
     tester,
   ) async {
@@ -329,7 +379,25 @@ void main() {
     expect(tint, isNotNull);
     expect(tester.widget<CoverLight>(light).initialTint, tint);
     expect(_detailOpacity(tester, '夏风有信'), 0);
-    expect(tester.widget<Opacity>(body.first).opacity, 0);
+    void expectActionsClearPoster() {
+      final landed = tester.getRect(
+        find.descendant(
+          of: detail,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Hero && widget.tag == 'poster-summer-letter',
+          ),
+        ),
+      );
+      final route = ModalRoute.of(tester.element(detail))!.animation!;
+      final progress = Curves.fastOutSlowIn.transform(route.value);
+      final movingBottom =
+          source.bottom + (landed.bottom - source.bottom) * progress;
+      if (tester.widget<Opacity>(body.first).opacity > 0) {
+        expect(movingBottom, lessThanOrEqualTo(tester.getTopLeft(play).dy));
+      }
+    }
+
+    expectActionsClearPoster();
     expect(
       tester.widget<Opacity>(synopsis.first).opacity,
       inExclusiveRange(0, 1),
@@ -339,7 +407,7 @@ void main() {
     expect(find.text('返回').hitTestable(), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 40));
     expect(_detailOpacity(tester, '夏风有信'), inExclusiveRange(0, 1));
-    expect(tester.widget<Opacity>(body.first).opacity, 0);
+    expectActionsClearPoster();
     expect(play.hitTestable(), findsNothing);
     await tester.pumpAndSettle();
     expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
@@ -369,7 +437,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 90));
     expect(_detailOpacity(tester, '夏风有信'), 0);
     expect(tester.widget<Opacity>(body.first).opacity, 0);
-    // Lower copy stays visible until the flight's final .12 on narrow phones.
+    // Lower copy stays visible through the first half of route exit time.
     expect(tester.widget<Opacity>(synopsis.first).opacity, 1);
     expect(
       tester
@@ -413,6 +481,7 @@ void main() {
     expect(preview.work.id, 'rain-echo');
     expect(preview.sourceEdge, isNull);
     expect(_detailOpacity(tester, '雨夜回声'), 0);
+    expect(_detailOpacity(tester, '开始观看'), 0);
     expect(find.text('开始观看').hitTestable(), findsNothing);
     container.read(routerProvider).pop();
     await tester.pumpAndSettle();
